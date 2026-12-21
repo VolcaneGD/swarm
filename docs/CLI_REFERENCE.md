@@ -7,7 +7,7 @@ Codex selects its exact current session automatically. Client `generic` accepts
 custom engine metadata. See [MODEL_PROVENANCE.md](MODEL_PROVENANCE.md) for the
 schema, bounds, unavailable fallback and the distinction from backend attestation.
 
-Current contract: swarm 0.1.5, 2026-10-25. This describes implemented syntax, not completed installer/distribution acceptance. Start with [AI_USAGE.md](AI_USAGE.md) for execution order and failure decisions. Humans use the [quickstart](QUICKSTART.en.md).
+Current contract: swarm 0.1.6, 2026-12-21. Start with [AI_USAGE.md](AI_USAGE.md) for execution order and failure decisions. Humans use the [quickstart](QUICKSTART.en.md) and the [OpenBot guide](OPENBOT.md).
 
 ## Preconditions and scope
 
@@ -182,6 +182,8 @@ These are not a sequential workflow. IDs, No., revision, cursor and C:/SwarmDev 
 ```text
 swarm --help
 swarm --version
+swarm openbot settings --config openbot.json list
+swarm openbot run openbot.json --status
 swarm --data-dir C:/SwarmDev runtime status
 swarm --data-dir C:/SwarmDev --format json bug-report submit --report-file docs/BUG_REPORT_TEMPLATE.json
 swarm --data-dir C:/SwarmDev --format json bug-report status

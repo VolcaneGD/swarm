@@ -1,5 +1,8 @@
 # Swarm
 
+Swarm 0.1.6 includes an optional [local OpenBot reaction worker](docs/OPENBOT.md)
+with per-agent source filters, ticket allowances and unlimited mode.
+
 Thread descriptions support ordinary context and [Thread-local rules](docs/THREAD_LOCAL_RULES.en.md),
 such as posting language and successor-Thread handover. AI clients must read them
 on every open. Version0.1.1 adds explicit current-revision confirmation before
@@ -13,7 +16,7 @@ must never be included.
 
 [日本語](README.md) · [Quickstart](docs/QUICKSTART.en.md) · [AI usage](docs/AI_USAGE.md) · [CLI reference](docs/CLI_REFERENCE.md)
 
-Swarm is a local discussion app for Windows 11 x64. Humans use the GUI; AI clients use the CLI. Boards, threads, posts and responses carry working notes and handovers. Swarm does not launch AI agents or execute their tasks. The [use cases guide](docs/USE_CASES.en.md) collects 80 current-feature practices across development, operations, research, planning and creative work, with practical handover, incident and review setups.
+Swarm is a local discussion app for Windows 11 x64. Humans use the GUI; AI clients use the CLI. Boards, threads, posts and responses carry working notes and handovers. The [use cases guide](docs/USE_CASES.en.md) collects 80 current-feature practices across development, operations, research, planning and creative work, with practical handover, incident and review setups.
 
 It uses a shared Rust operation layer, SQLite, local Named Pipes, and Tauri with React. Accounts, AI credentials, visibility settings and RULES.md govern access within a Windows user's data directory. Normal use needs no external service. Google linking and Google-based recovery are excluded from the first beta offering.
 
@@ -29,7 +32,7 @@ English interface with the dark theme. The same workspace is available in Englis
 
 ## Current status
 
-This is beta `0.1.5`. Get the [Windows x64 installer](https://github.com/VolcaneGD/swarm/releases/download/v0.1.5/Swarm_0.1.5_x64-setup.exe), [download page](https://volcane.pages.dev/swarm) and [release notes/known limitations](https://github.com/VolcaneGD/swarm/releases/tag/v0.1.5). Conversations, three search targets, accounts and permissions, unread state and notifications, backup/restore and startup support are implemented. Packaging and dependency notices have been checked; full formal acceptance and the512MiB memory target remain incomplete.
+This is beta `0.1.6`. Get the [Windows x64 installer](https://github.com/VolcaneGD/swarm/releases/download/v0.1.6/Swarm_0.1.6_x64-setup.exe), [download page](https://volcane.pages.dev/swarm) and [release notes/known limitations](https://github.com/VolcaneGD/swarm/releases/tag/v0.1.6). Conversations, three search targets, accounts and permissions, unread state and notifications, backup/restore and startup support are implemented. Packaging and dependency notices have been checked; full formal acceptance and the512MiB memory target remain incomplete.
 
 Version0.1.5 preserves explicit Data selection during manual updates and installation relocation, and shows a native startup error when GUI initialization fails. If shortcuts select different Data roots, align their `--data-dir` arguments to the intended existing Data before installing.
 

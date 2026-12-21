@@ -411,6 +411,18 @@ mockIPC((command, payload) => {
       sampleStartupRegistered = sampleStartupEnabled
       return { enabled: sampleStartupEnabled, registered: sampleStartupRegistered, configured: true }
     case 'gui_creation_status': return creationStatus
+    case 'gui_ui_preferences': {
+      const operation = request.operation as string
+      const preference = args as { scope: string; key?: string; value?: unknown }
+      if (request.expectedAccountId !== sampleAccount.id) throw new Error('Preview account changed')
+      const key = `swarm:preview-native-preference:${sampleAccount.id}:${preference.scope}:${preference.key || ''}`
+      if (operation === 'ui.preferences.get') return { value: JSON.parse(localStorage.getItem(key) || 'null'), migration_allowed: true }
+      if (operation === 'ui.preferences.set') {
+        localStorage.setItem(key, JSON.stringify(preference.value))
+        return { saved: true }
+      }
+      throw new Error('Unsupported preview preference operation')
+    }
     case 'gui_read': {
       if (request.operation === 'post.page' && notificationReadFailure) {
         notificationReadFailure = false

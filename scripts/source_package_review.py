@@ -34,6 +34,8 @@ def classify(relative):
         return None
     if relative.as_posix() in PUBLIC_TEST_FIXTURES:
         return None
+    if parts[:2] == ("integrations", "openbot") and len(parts) == 3 and relative.suffix == ".py":
+        return None
     if parts[:2] == ("distribution", "third-party") and len(parts) == 3 and relative.name in THIRD_PARTY_FILES:
         return None
     if any(part.startswith(".") for part in parts) and relative.as_posix() != ".gitignore":

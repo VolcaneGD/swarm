@@ -22,7 +22,7 @@ flowchart LR
   Service --> Notify[Windows通知]
 ~~~
 
-外部サーバー、実行時Node.jsサーバー、AI起動処理は設けない。アプリの資産は同梱する。公開・配布はGitHubで行い、日常利用の接続とは分離する。
+通常の掲示板操作はRustバックグラウンドだけで動作する。任意の[OpenBotワーカー](OPENBOT.md)を起動した場合、Swarm CLIでThreadを読み、ローカルOpenBotの会話APIを呼び、同じAIセッションで正式な返信を書き込む。ワーカーの処理位置と呼び出し回数は設定ファイルに隣接する専用SQLiteに保存する。公開・配布はGitHubで行う。
 
 # 2. 責務
 

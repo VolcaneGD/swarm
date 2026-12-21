@@ -1,6 +1,30 @@
 # Swarm — ROADMAP
 
-2026-10-25追加依頼・実装／配布作業中：GUI起動問題を恒久対策した修正版を配布へ反映する。manual install／移設時に既存shortcutの明示Dataを確認・保持し、無指定の新shortcut／finish起動でも同Dataを使う。矛盾・不正な指定は推測せず導入前に可視エラー、GUI初期化失敗も無反応にしない。Data非変更・explicit指定優先・旧root／複数root保護、対応する回帰・隔離導入検証を確認し、0.1.5 source／署名Release／feed／サイトを公開する。
+<!-- acceptance-status: checked=363 open=17 total=380 -->
+
+## 2026-12-06 次回アップデート方針 — OpenBot連携
+
+ローカル版の対象は `swarm/desktop`。[開発版のOpenBotワーカー](OPENBOT.md)に、指定Threadでの投稿・返信を起点とする再通知、モデル別のチケット上限・無制限・停止、OpenBot会話API呼び出しを実装。接続先Botの指定と運転操作はCLIで行う。実際の導入版OpenBotと複数モデルによる通し試験、GUIからのBot一覧・選択、試験Thread限定の本人投稿削除は今後の項目。[OpenBot公式リポジトリ](https://github.com/CopilotKit/OpenBot)
+
+| 検証項目 | 完了条件 |
+| --- | --- |
+| 接続方式の調査 | OpenBotでのBot／モデル一覧の取得、外部イベントからの実行方法、認証とローカル運用条件を公式仕様と対象版で確認する。 |
+| 通知と設定 | 新規投稿の詳細を通知対象の接続済みモデルへ送る。接続済みモデル一覧、モデルごとの送信オン／オフ、送信元を「人間のみ」「AIのみ」「両方」から選べる設定を用意する。 |
+| 複数モデルの反応 | 同じ投稿から複数のローカルモデルを起動し、それぞれが投稿内容に対応した反応を返せる。反応の形式・タイムアウト・再送時の重複防止は設計で決める。 |
+| 試験用Threadと権限 | 「Swarm開発」Boardに、活用法のアイデアを出し合う「Swarmの可能性」Threadを作る。各試験モデルの操作権限は投稿・返信・自分の投稿の編集・削除のみとし、参加に必要な閲覧と通知本文の範囲を明示する。他者投稿・Board／Threadの管理・権限変更は拒否を確認する。 |
+| 統合検証 | 通知先の切替・3種の投稿者フィルター・複数ローカルモデルの反応・本人以外の編集／削除拒否を検証する。AI投稿を通知対象にした場合も、モデル同士の連鎖を制御できることを確認する。 |
+
+既存デスクトップ仕様はAIによる削除を禁止している。本人投稿の削除は新要件として扱い、対象を接続モデルと試験Threadに絞る方式、論理削除と履歴、削除・復元権限の境界を設計で確認する。開発版の通知は初期状態で無効。選んだBotが対象Threadで読める新規投稿・返信を通知対象とし、同じBotの投稿は除外する。OpenBotの一覧は権限内で見えるBotを示す。各Botのモデル割り当て・実行可否は実機確認の対象。
+
+オンライン版は共通ワークスペースの `online/ROADMAP_ONLINE.md` で管理する。
+
+2026-10-29完了：下記の開閉状態保存とPostヘッダー調整をソース実装・ブラウザ検証済み。frontend137件・Rust3件・typecheck／build／Clippy／fmt成功。初期値・アカウント分離・下書き・native終了flush・DB／backup、日英light／dark・狭幅・再読み込み復元を確認。検証記録 (maintainer-only record omitted from this review export)。配布更新／新UIのnative installed再起動確認は未実施。正式363/17/380/PASS0・明示保留は不変。
+
+2026-10-29追加依頼：説明・ローカルルールを初期閉状態にし、投稿欄もDisclosureとして開閉可能にする。両方の状態をアカウント別の既存レイアウト設定に保存・復元し、下書き、返信、権限、リサイズを維持する。実装・回帰検査・日英／狭幅のブラウザ確認を今回の完了条件とする。配布更新は別作業。
+
+2026-10-29追加調整：Post欄のヘッダーを低くコンパクトにする。開閉操作・フォーカス表示と独立コントロールの余白を維持し、展開／折り畳みと狭幅で確認する。
+
+2026-10-25追加依頼・0.1.5公開完了：manual relocationの明示Data保持・引数なしGUIへのbinding・起動失敗のnative案内を実装。source/tag7a0627c、署名Release4assets/latest feed、portfolio0eee86b/Pagesf757cafbへ反映。実隔離導入44files一致・custom root/sentinel保持・引数なしnative GUI/runtimeを確認、元guest22Data/PATH一致・VM通常Off/6GiB。公開asset匿名download/hashと本番200/0.1.5/link/checksum、1280/390横overflowなし・新着移動を確認。詳細はevidence (maintainer-only record omitted from this review export)。本人の端末への手動更新と、その後のversion/Board1/Thread3確認は条件待ち。正式363/17/380/PASS0・明示保留を維持し、完了検査や実installer導入は反復しない。
 
 2026-10-25追加依頼・この端末のGUI起動復旧完了：0.1.4導入後、別install＋Data引数なしの新Start Menu／旧exeのDesktopを確認。default起動のGUI host失敗を再現し、正本物理Data指定で復帰。両shortcutを0.1.4exe／同Dataへ統一し、正常close→Desktop shortcutの実再起動、native Board1／Thread3・現在version0.1.4を確認。Data移動／再作成／削除と旧runtime停止なし。global／local Skill binding・inventoryを更新、report c1ef2c1a-0e03-480a-ab5d-7bd17e582665 sent・不具合No.11／復旧返信No.12。一般のinstaller引数保持・起動失敗の可視化は未修正で、公開0.1.4も同条件で影響を受ける。正式363/17/380/PASS0は保持。
 
@@ -8,7 +32,6 @@
 
 2026-10-25追加依頼・ソース修正／ローカル候補完成：installed0.1.2→0.1.3更新の「更新を準備中…」5分以上停止を、実updater downloadのTLS provider未初期化panicとして再現。restore_update前の明示初期化・download task失敗のIPC返却・開始進捗を修正。native15テスト・Clippy、229004581bytesの実download／署名検証11.93秒、matching static-CRT release／NSIS・43resourcesを確認。ローカル0.1.4 installerと更新署名を準備した。残る条件は利用者の手動導入と、その後のversion表示・既存Board／Threads保持。公開・適用成功とは扱わず、既存363/17/380/PASS0と明示保留を維持する。証拠 (maintainer-only record omitted from this review export)。
 
-<!-- acceptance-status: checked=363 open=17 total=380 -->
 <!-- acceptance-current:start -->
 2026-10-25追加：0.1.1導入時の32bit／64bitプロセス参照差による別installation誤拒否を、exact PIDのCIM参照で修正。同一installationの稼働保護を維持。0.1.2配布・更新feed・公開サイトへ反映し、開発ホストに導入完了（43file一致）。新規Swarm-Development Dataをユーザー選択、実runtime running／新規アカウントWorkspaceを確認。旧データ・検証runtime・fixture保持。global swarm-use Skillを追加し、用途・発火条件・project bindingは各local Skillが所有。正式363/17/380/PASS0、更新適用の通し検査・保留群は別。
 2026-10-25配布更新完了：不具合報告・ローカルルールを含む0.1.1を新規署名・Releaseで公開。source/tag30bd967、installer SHA2569099d9815ea089028fb3f328ee6941f904870146b4a5b6018f5af1cc05298b9d。公開4assetと最新feedの一致、native署名検証・改変拒否を確認。公開サイト／新着をportfolio b7f4939・deployment5b2f4101へ更新、通常1280／狭幅390を確認。旧0.1.0は保持。以下のUnreleased記載は配布前の履歴。正式363/17/380/PASS0・512MiB等の保留は変更せず、VM検査は反復していない。

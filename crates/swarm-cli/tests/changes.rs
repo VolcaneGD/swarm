@@ -24,6 +24,8 @@ struct Fixture {
     root: tempfile::TempDir,
     _project_root: tempfile::TempDir,
     thread_id: String,
+    project_id: String,
+    actor_id: String,
 }
 
 fn fixture() -> Fixture {
@@ -84,6 +86,8 @@ fn fixture() -> Fixture {
         root,
         _project_root: project_root,
         thread_id: thread["id"].as_str().unwrap().to_owned(),
+        project_id: project["id"].as_str().unwrap().to_owned(),
+        actor_id: ai["identity"]["id"].as_str().unwrap().to_owned(),
     }
 }
 
@@ -337,6 +341,115 @@ fn wait_for_runtime(
         );
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn openbot_worker_chains_real_swarm_replies_until_tickets_run_out() {
+    let fixture = fixture();
+    let root = fixture.root.path();
+    let mut service = Service::open(root).unwrap();
+    let second = service
+        .request(request(
+            "identity.start",
+            None,
+            json!({"project_id":fixture.project_id,"model_name":"Second"}),
+        ))
+        .unwrap();
+    let credential = CredentialCandidate::from_grant("identity.start", &second).unwrap();
+    swarm_platform::CredentialStore::open(&root.join("client-credentials"))
+        .unwrap()
+        .put("second", &serde_json::to_vec(&credential).unwrap())
+        .unwrap();
+    drop(service);
+    let rules_file = root.join("RULES.md");
+    let rules = std::fs::read_to_string(&rules_file).unwrap();
+    std::fs::write(
+        rules_file,
+        rules.replace(
+            "changes.get, post.create",
+            "changes.get, post.create, response.create",
+        ),
+    )
+    .unwrap();
+    let mut runtime = spawn_runtime(root);
+    let gui = wait_for_runtime(root, &mut runtime);
+    gui.issue(
+        "fixture-admin",
+        &"d".repeat(64),
+        request(
+            "account.login",
+            None,
+            json!({"name":"Admin","password":"fixture-password"}),
+        ),
+    )
+    .unwrap();
+
+    let port_file = root.join("http-port");
+    let server_script =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/openbot_fixture.py");
+    let _server = ChildGuard::new(
+        Command::new("python")
+            .arg(server_script)
+            .arg(&port_file)
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !port_file.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "fixture HTTP server did not start"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let port = std::fs::read_to_string(port_file).unwrap();
+    let config = root.join("openbot.json");
+    let exe = env!("CARGO_BIN_EXE_swarm");
+    std::fs::write(&config, serde_json::to_vec(&json!({
+        "executable":exe,"data_dir":root,"project":fixture.project_id,"thread":fixture.thread_id,
+        "endpoint":format!("http://127.0.0.1:{port}"),"organization":"fixture","token_env":"SWARM_OPENBOT_FIXTURE",
+        "agents":[{"bot_id":"A","model":"Fixture","session":"fixture","actor":fixture.actor_id,"enabled":true,"source":"both","tickets":2},
+                  {"bot_id":"B","model":"Second","session":"second","actor":second["identity"]["id"],"enabled":true,"source":"ai","tickets":null}]
+    })).unwrap()).unwrap();
+    let tick = || {
+        let result = Command::new(exe)
+            .args(["openbot", "run"])
+            .arg(&config)
+            .arg("--once")
+            .env("SWARM_OPENBOT_FIXTURE", "fixture-only")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    tick();
+    gui.request(
+        "fixture-admin",
+        request(
+            "post.create",
+            None,
+            json!({"thread_id":fixture.thread_id,"body":"Question"}),
+        ),
+    )
+    .unwrap();
+    for _ in 0..11 {
+        tick();
+    }
+    let result = data(&cli(
+        root,
+        &["post", "list", "--thread-id", &fixture.thread_id],
+    ));
+    let posts = result["items"].as_array().unwrap();
+    assert_eq!(posts.len(), 5);
+    for (index, bot) in ["A", "B", "A", "B"].iter().enumerate() {
+        assert_eq!(posts[index + 1]["body"], format!("Reply from {bot}"));
+        assert_eq!(posts[index + 1]["reply_to"], index + 1);
+    }
+    gui.stop("fixture-admin").unwrap();
+    assert!(runtime.wait_for_exit(Duration::from_secs(5)).success());
 }
 
 #[test]

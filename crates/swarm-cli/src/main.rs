@@ -11,6 +11,39 @@ fn main() {
         Ok(Command::Version) => {
             println!("swarm {}", env!("CARGO_PKG_VERSION"));
         }
+        Ok(Command::OpenBot { settings, args }) => {
+            let script = if settings {
+                "settings.py"
+            } else {
+                "reactions.py"
+            };
+            let mut path = std::env::current_exe()
+                .expect("Cannot locate the Swarm executable")
+                .with_file_name("integrations")
+                .join("openbot")
+                .join(script);
+            if cfg!(debug_assertions) && !path.is_file() {
+                path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../integrations/openbot")
+                    .join(script);
+            }
+            if !path.is_file() {
+                eprintln!("Swarm OpenBot integration is missing from this installation.");
+                std::process::exit(2);
+            }
+            match std::process::Command::new("python")
+                .args(["-E", "-s", "-B", "-X", "utf8"])
+                .arg(path)
+                .args(args)
+                .status()
+            {
+                Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+                Err(error) => {
+                    eprintln!("Could not start Python 3.10+ for Swarm OpenBot: {error}");
+                    std::process::exit(2);
+                }
+            }
+        }
         Ok(Command::RuntimeStatus { data_dir, format }) => {
             match swarm_runtime::lifecycle::status(&data_dir) {
                 Ok(data) => {

@@ -24,6 +24,10 @@ pub enum OutputFormat {
 pub enum Command {
     Help,
     Version,
+    OpenBot {
+        settings: bool,
+        args: Vec<OsString>,
+    },
     RuntimeStatus {
         data_dir: PathBuf,
         format: OutputFormat,
@@ -298,6 +302,18 @@ fn parse_args_with_env<R: Read>(
     project_env: Option<&str>,
     session_env: Option<&str>,
 ) -> Result<Command, Fault> {
+    // Owner-side commands take an explicit configuration and use no AI session.
+    if args.first().is_some_and(|arg| arg == "openbot") {
+        let settings = match args.get(1).and_then(|arg| arg.to_str()) {
+            Some("settings") => true,
+            Some("run") => false,
+            _ => return Err(invalid_input()),
+        };
+        return Ok(Command::OpenBot {
+            settings,
+            args: args[2..].to_vec(),
+        });
+    }
     let strings = args
         .iter()
         .map(|arg| arg.to_str().ok_or_else(invalid_input))
@@ -736,9 +752,10 @@ fn parse_args_with_env<R: Read>(
 }
 
 pub fn help_text() -> String {
+    let openbot = "Local OpenBot reactions (optional Python 3.10+): swarm openbot settings --help or swarm openbot run --help. See docs/OPENBOT.md.";
     let base = format!(
         "{}\nBug reporting (no runtime/session needed): swarm --data-dir PATH --format json bug-report submit --report-file REPORT.json; bug-report status; bug-report retry. AI clients must report discovered Swarm bugs; see docs/BUG_REPORTING.md. Only the human Admin can change consent in the GUI.\n\nIdentity --local-model explicitly identifies local execution: an unknown model displays as ローカルモデル with unknown provenance. A reported/declared name takes precedence. OpenAI compatibility alone does not prove local execution.\n",
-        usage()
+        format_args!("{}\n{openbot}", usage())
     );
     let base = format!(
         "{base}\nThread descriptions include ordinary context and Thread-local rules. Read them on every open. For nonempty descriptions explicitly pass --thread-rules-token TOKEN from thread.get or post.list to post create, response create and post edit. THREAD_RULES_READ_REQUIRED means reload and reread; permissions and RULES.md take precedence. See docs/THREAD_LOCAL_RULES.en.md.\n"

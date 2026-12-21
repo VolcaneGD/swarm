@@ -294,8 +294,10 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
   const [activityNextId, setActivityNextId] = useState<number | null>(null)
   const [treeWidth, setTreeWidth] = useState(280)
   const [composerHeight, setComposerHeight] = useState(230)
-  const layoutPreferenceValueRef = useRef({ treeWidth, composerHeight, logExpanded })
-  layoutPreferenceValueRef.current = { treeWidth, composerHeight, logExpanded }
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false)
+  const [composerExpanded, setComposerExpanded] = useState(true)
+  const layoutPreferenceValueRef = useRef({ treeWidth, composerHeight, logExpanded, descriptionExpanded, composerExpanded })
+  layoutPreferenceValueRef.current = { treeWidth, composerHeight, logExpanded, descriptionExpanded, composerExpanded }
   const conversationViewPreferenceValueRef = useRef(conversationView)
   conversationViewPreferenceValueRef.current = conversationView
   const [layoutPreferencesLoaded, setLayoutPreferencesLoaded] = useState(false)
@@ -1024,6 +1026,8 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
       setTreeWidth(DEFAULT_LAYOUT_PREFERENCES.treeWidth)
       setComposerHeight(DEFAULT_LAYOUT_PREFERENCES.composerHeight)
       setLogExpanded(false)
+      setDescriptionExpanded(false)
+      setComposerExpanded(true)
       setLayoutStorageError(null)
       layoutLastPersistedRef.current = null
       layoutReadFailureBaselineRef.current = null
@@ -1055,6 +1059,8 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
         setTreeWidth(preferences.treeWidth)
         setComposerHeight(preferences.composerHeight)
         setLogExpanded(preferences.logExpanded === true)
+        setDescriptionExpanded(preferences.descriptionExpanded === true)
+        setComposerExpanded(preferences.composerExpanded !== false)
       }
       // If the user edited during the read, the normal save effect writes that
       // current state only now that the persisted DB state is known.
@@ -1066,11 +1072,11 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
 
   useEffect(() => {
     if (!layoutPreferencesLoaded || layoutLoadedAccountRef.current !== accountId) return
-    const preferences = normalizeLayoutPreferences({ version: 1, treeWidth, composerHeight, logExpanded })
+    const preferences = normalizeLayoutPreferences({ version: 1, treeWidth, composerHeight, logExpanded, descriptionExpanded, composerExpanded })
     const serialized = JSON.stringify(preferences)
     if (serialized === layoutLastPersistedRef.current) return
     scheduleUiPreferenceWrite('layout', undefined, layoutPreferencesKey(accountId), preferences, normalizeLayoutPreferences, setLayoutStorageError)
-  }, [accountId, composerHeight, layoutPreferencesLoaded, treeWidth, logExpanded])
+  }, [accountId, composerHeight, layoutPreferencesLoaded, treeWidth, logExpanded, descriptionExpanded, composerExpanded])
 
   useEffect(() => {
     if (!viewPreferenceLoaded || viewLoadedAccountRef.current !== accountId || conversationView === viewLastPersistedRef.current) return
@@ -2436,14 +2442,15 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
         }
         return height + margins + child.getBoundingClientRect().height
       }, 0)
-      setComposerMinimum(Math.max(COMPOSER_HEIGHT_MIN, Math.ceil(verticalEdges(pane) + verticalEdges(form) + content + gap * Math.max(0, children.length - 1))))
+      const disclosureHeight = pane.querySelector('.composer-toggle')?.getBoundingClientRect().height || 0
+      setComposerMinimum(Math.max(COMPOSER_HEIGHT_MIN, Math.ceil(verticalEdges(pane) + disclosureHeight + pixels(getComputedStyle(pane).rowGap) + verticalEdges(form) + content + gap * Math.max(0, children.length - 1))))
     }
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(form)
     for (const child of Array.from(form.children)) observer?.observe(child)
     return () => observer?.disconnect()
-  }, [composerVisible, activeReply, formError, threadAtLimit, language])
+  }, [composerVisible, composerExpanded, activeReply, formError, threadAtLimit, language])
   const historyPost = postHistory && postHistory.threadId === currentThread?.id && postHistory.current && !postHistory.current.deleted && postHistory.current.body !== null ? postHistory.current : undefined
 
   useEffect(() => {
@@ -2804,7 +2811,7 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
           </footer>
         </div>
         <div className="resize-separator tree-resize-separator" data-testid="tree-width-separator" role="separator" aria-orientation="vertical" aria-label={t.resizeBoards} aria-valuemin={220} aria-valuemax={treeWidthMaximum} aria-valuenow={boundedTreeWidth} tabIndex={0} onKeyDown={handleTreeResizeKeyDown} onPointerDown={handleTreeResizePointerDown} onPointerMove={handleTreeResizePointerMove} onPointerUp={endTreeResize} onPointerCancel={endTreeResize} />
-        <div className={`conversation-column${composerVisible ? ' has-composer' : ''}`} ref={conversationElement} style={{ '--composer-min-height': `${composerMinimum}px`, '--composer-height': `${boundedComposerHeight}px` } as CSSProperties}>
+        <div className={`conversation-column${composerVisible ? composerExpanded ? ' has-composer' : ' has-collapsed-composer' : ''}`} ref={conversationElement} style={{ '--composer-min-height': `${composerMinimum}px`, '--composer-height': `${boundedComposerHeight}px` } as CSSProperties}>
         <section className={`thread-detail${!selectedId && !availableUpdate && updateNotes ? ' has-update-notes' : ''}`} ref={threadScrollElement} onScroll={handleThreadScroll} data-testid={currentThread ? 'thread-scroll-container' : undefined} aria-label={currentThread?.name || t.boards}>
           {!selectedId && <section className={`workspace-empty conversation-empty${!availableUpdate && updateNotes ? ' has-update-notes' : ''}`} data-testid="thread-empty-state" aria-labelledby={!availableUpdate && updateNotes ? 'update-notes-title' : 'thread-empty-title'}>
             {!availableUpdate && updateNotes ? <UpdateReleaseNotes notes={updateNotes} language={language} /> : <>
@@ -2820,7 +2827,7 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
           {selectedId && !currentThread && <button className="icon-button close-thread-button loading-close" type="button" aria-label={t.closeThread} onClick={closeThread}>×</button>}
           {detailState === 'ready' && currentThread && <>
             <header className="thread-heading">
-              <div className="thread-heading-copy"><h1 className={searchHighlight.has(`thread:${currentThread.id}`) ? 'search-target-highlight' : undefined} title={currentThread.name}>{currentThread.name}</h1>{currentThread.description && <details className="thread-description" key={currentThread.id} open><summary>{language === 'ja' ? '説明・ローカルルール' : 'Description & local rules'}</summary><p>{currentThread.description}</p></details>}</div>
+              <div className="thread-heading-copy"><h1 className={searchHighlight.has(`thread:${currentThread.id}`) ? 'search-target-highlight' : undefined} title={currentThread.name}>{currentThread.name}</h1>{currentThread.description && <details className="thread-description" key={currentThread.id} open={descriptionExpanded} onToggle={(event) => { const expanded = event.currentTarget.open; if (expanded !== descriptionExpanded) { layoutEditSequenceRef.current += 1; setDescriptionExpanded(expanded) } }}><summary>{language === 'ja' ? '説明・ローカルルール' : 'Description & local rules'}</summary><p>{currentThread.description}</p></details>}</div>
               <div className="thread-heading-toolbar">
                 <div className="conversation-view-switch" data-testid="conversation-view-switch" role="group" aria-label={t.conversationViewLabel}>
                   <button className="conversation-view-option" data-testid="conversation-view-timeline" type="button" aria-pressed={conversationView === 'timeline'} onClick={() => changeConversationView('timeline')} disabled={paging}>{t.timelineView}</button>
@@ -2903,16 +2910,17 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
             {capabilityState === 'failed' && <p className="workspace-status workspace-error" role="alert">{t.permissionFailed}</p>}
           </>}
         </section>
-        {composerVisible && <div className="composer-resize-separator" data-testid="composer-height-separator" role="separator" aria-orientation="horizontal" aria-label={t.resizeComposer} aria-valuemin={composerMinimum} aria-valuemax={composerHeightMaximum} aria-valuenow={boundedComposerHeight} tabIndex={0} onKeyDown={handleComposerResizeKeyDown} onPointerDown={handleComposerResizePointerDown} onPointerMove={handleComposerResizePointerMove} onPointerUp={endComposerResize} onPointerCancel={endComposerResize} />}
+        {composerVisible && composerExpanded && <div className="composer-resize-separator" data-testid="composer-height-separator" role="separator" aria-orientation="horizontal" aria-label={t.resizeComposer} aria-valuemin={composerMinimum} aria-valuemax={composerHeightMaximum} aria-valuenow={boundedComposerHeight} tabIndex={0} onKeyDown={handleComposerResizeKeyDown} onPointerDown={handleComposerResizePointerDown} onPointerMove={handleComposerResizePointerMove} onPointerUp={endComposerResize} onPointerCancel={endComposerResize} />}
         {composerVisible && <section className="composer-pane" aria-label={activeReply === null ? t.sendPost : `${t.sendResponse} No. ${activeReply}`}>
-          <form className="composer-panel" onSubmit={submitPost}>
+          <button className="composer-toggle" type="button" aria-expanded={composerExpanded} aria-controls="thread-composer-form" onClick={() => { layoutEditSequenceRef.current += 1; setComposerExpanded((expanded) => !expanded) }}><span aria-hidden="true">{composerExpanded ? '▾' : '▸'}</span>{language === 'ja' ? '投稿欄' : 'Composer'}{activeReply !== null && <span>{t.replyTo} No. {activeReply}</span>}</button>
+          {composerExpanded && <form id="thread-composer-form" className="composer-panel" onSubmit={submitPost}>
             {activeReply !== null && <div className="reply-context"><strong>{t.replyTo} No. {activeReply}</strong><button className="post-link" type="button" onClick={() => { setReplyTarget(null); setFormError('') }} disabled={creationBusy}>{t.cancelReply}</button></div>}
             <label className="field"><span>{activeReply === null ? t.sendPost : `${t.sendResponse} · No. ${activeReply}`}</span>
               <textarea className={threadAtLimit ? 'thread-post-limit' : undefined} data-testid={threadAtLimit ? 'thread-post-limit-status' : undefined} value={threadAtLimit ? `${threadLimitLabel(language)}${composerBody ? `\n\n${composerBody}` : ''}` : composerBody} onChange={(event) => setComposerBody(event.target.value)} placeholder={activeReply === null ? t.postPlaceholder : t.responsePlaceholder} disabled={!canCreateThreadPost} rows={5} />
             </label>
             <div className="composer-footer"><span className={composerBytes > 1024 * 1024 || characterCount(composerBody) > BODY_LIMIT ? 'byte-count is-over-limit' : 'byte-count'} role="status">{characterCounter(composerBody, BODY_LIMIT, language)}</span><button className="button button-primary" type="submit" disabled={!canCreateThreadPost || creationBusy}>{creationBusy ? t.loading : activeReply === null ? t.sendPost : t.sendResponse}</button></div>
             {formError && <p className="form-error" role="alert">{formError}</p>}
-          </form>
+          </form>}
         </section>}
         <footer className={`workspace-status-footer${logExpanded ? '' : ' is-collapsed'}`} data-testid="workspace-status-footer" aria-label={language === 'ja' ? 'ワークスペースの状態' : 'Workspace status'}>{statusLogContents}</footer>
         </div>

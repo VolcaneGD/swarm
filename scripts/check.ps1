@@ -20,6 +20,8 @@ try {
         if ($swarmText.Contains([char]65533)) { throw "Replacement character found: $swarmFile" }
     }
     Write-Output "UTF-8 verified: $($swarmFiles.Count) files"
+    & python -m unittest discover -s integrations/openbot
+    if ($LASTEXITCODE -ne 0) { throw 'OpenBot integration tests failed' }
     & npm run build --prefix apps/desktop
     if ($LASTEXITCODE -ne 0) { throw 'Desktop frontend build failed' }
     & npm test --prefix apps/desktop

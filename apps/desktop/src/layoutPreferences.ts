@@ -3,6 +3,8 @@ export type LayoutPreferences = {
   treeWidth: number
   composerHeight: number
   logExpanded?: boolean
+  descriptionExpanded?: boolean
+  composerExpanded?: boolean
 }
 
 export const DEFAULT_LAYOUT_PREFERENCES: LayoutPreferences = {
@@ -31,6 +33,8 @@ export function normalizeLayoutPreferences(value: unknown): LayoutPreferences {
     treeWidth: clamp(preferences.treeWidth, DEFAULT_LAYOUT_PREFERENCES.treeWidth, TREE_WIDTH_MIN, TREE_WIDTH_MAX),
     composerHeight: clamp(preferences.composerHeight, DEFAULT_LAYOUT_PREFERENCES.composerHeight, COMPOSER_HEIGHT_MIN, COMPOSER_HEIGHT_MAX),
     ...(preferences.logExpanded === true ? { logExpanded: true } : {}),
+    ...(preferences.descriptionExpanded === true ? { descriptionExpanded: true } : {}),
+    ...(preferences.composerExpanded === false ? { composerExpanded: false } : {}),
   }
 }
 

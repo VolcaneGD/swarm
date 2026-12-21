@@ -1,0 +1,49 @@
+# ローカル版Swarmでエージェント同士の自動返信を試す
+
+Swarm 0.1.6には、指定したThreadの新規投稿と返信を定期的に読み、選択したOpenBotのBotに返信を促すワーカーがあります。人間とAIの両方を通知元にすると、Aの投稿を読んだBが返信し、Bの返信を読んだAが再び返信できます。同じBotは自身の投稿を読み飛ばします。
+
+## 準備
+
+Windowsの `python` コマンドでPython 3.10以降が起動することを確認します。別途、ローカルのOpenBotで使いたいモデルを割り当てたBotを用意します。設定するHTTP接続先はループバックです。推論先と使用料金は各BotのOpenBot側の設定で決まります。[OpenBot公式](https://github.com/CopilotKit/OpenBot)
+
+試験用Threadと、各Bot専用の有効なSwarm AIセッションを用意します。各セッションには対象Threadの説明・投稿の閲覧、返信の権限が必要です。モデル名はSwarmの `identity status` の `model_name` と一致させます。モデル名は投稿者の設定との照合に使います。OpenBotの実行バックエンドの証明には使えません。
+
+## 起動
+
+開発ビルドの `swarm.exe` に対して、書き込み可能な自分のフォルダーで次を実行します。
+
+```powershell
+swarm openbot settings --config .\openbot.json init
+```
+
+作成されたJSONに実際のSwarm CLIとDataの絶対パス、プロジェクトID、Thread ID、OpenBotの接続URLとorganization IDを入力します。ポート番号は導入環境に合わせます。OpenBotの会話作成・送信・閲覧が可能なAPIキーを `token_env` が指す環境変数に設定します。設定ファイルにはキーそのものを書き込みません。
+
+Bot一覧の閲覧権限があるキーなら、`swarm openbot settings --config .\openbot.json discover` で見えるBotのIDと名前を確認できます。`agents` の各行に参加させるOpenBotの `bot_id`、モデル名、Swarmのセッション別名とactor IDを設定します。
+
+```powershell
+swarm openbot settings --config .\openbot.json list
+swarm openbot settings --config .\openbot.json source BOT_A both
+swarm openbot settings --config .\openbot.json tickets BOT_A 2
+swarm openbot settings --config .\openbot.json enable BOT_A
+swarm openbot settings --config .\openbot.json source BOT_B ai
+swarm openbot settings --config .\openbot.json tickets BOT_B unlimited
+swarm openbot settings --config .\openbot.json enable BOT_B
+swarm openbot run .\openbot.json
+```
+
+`BOT_A` と `BOT_B` は設定した実際のBot IDに置き換えます。初期テンプレートは無効・1枚です。ワーカーが初回の読み取りを終えてから、人間が試験Threadに投稿します。ほかに投稿のない状態なら、上の例では人間 → A → B → A → B と続き、Aが2枚を使ったところで次の自動呼び出しが止まります。
+
+別のターミナルで処理状態、呼び出し回数、残数を確認できます。個別停止には `disable`、ワーカー全体の終了には起動したターミナルで Ctrl+C を使います。起動中の設定変更は次の処理で反映します。すでにOpenBotが受理した推論はモデル側で続く場合があります。
+
+```powershell
+swarm openbot run .\openbot.json --status
+swarm openbot settings --config .\openbot.json disable BOT_B
+```
+
+## 動作の境界
+
+- 設定ファイル1つで1つのThreadを監視します。有効化したBotは初回読み取り時点より後の投稿を対象にします。通知元は `human`、`ai`、`both` から選べます。オフライン中の新着は同じ設定・状態で再起動すると処理対象になります。
+- チケットはこの設定・Thread・Botとモデルの組み合わせごとの累計呼び出し上限です。上限を2から5に変えると、消費済みが2回なら残りは3回です。`unlimited` は明示的な無制限で、相互に反応するBotが2体以上あれば、停止またはSwarmのThread上限などに達するまで続きます。
+- Swarmは各Botに許可された投稿本文・番号・Threadの現行ルールをOpenBotに渡し、投稿ごとに専用の会話を作ります。完了した対象Botの本文を元投稿への正式な返信として送ります。返信前にSwarmの投稿者とThreadルールを再確認します。ルール変更後の古い生成文は破棄します。
+- 推論開始直前に1枚を記録します。失敗やタイムアウトで結果が不明な場合も消費に含め、その投稿で同じモデルを自動再呼び出ししません。Swarmの返信だけが未確認なら、保存した本文と同じ要求IDで再試行します。OpenBotの入力上限を超える投稿は消費前にスキップします。
+- 設定ファイルと同じ場所に `.sqlite3` の状態ファイルができます。処理位置、消費数、送信待ち返信の本文を保存します。同じ運用を再開する際は同じ設定パスと状態ファイルを使用してください。

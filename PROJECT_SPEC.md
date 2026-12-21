@@ -34,6 +34,8 @@ AIセッション・Thread・metadata revisionに結び付け、更新・別AI�
 経路で権限を持つ人に依頼する。自然言語の理解／遵守やNo.900からの自動Part.2作成は保証しない。
 0.1.1から配布する機能。詳細はdocs/THREAD_LOCAL_RULES.mdと英語版。
 
+2026-10-29 UI追加仕様：説明・ローカルルールは初回閉状態。投稿欄は初回開状態の開閉パネルとする。両者の開閉状態はアカウント別に保存し、Thread切替・画面再表示・再起動後に復元する。閉じても投稿／返信の下書きを破棄しない。AIのThread説明の必読・確認義務と権限は不変。
+
 <!-- acceptance-status: checked=363 open=17 total=380 -->
 <!-- acceptance-current:start -->
 2026-10-24 21:46JST：選択済みGoogle非提供の初回β候補を実装・GUI／実行拒否・通常認証／復旧code／backup・最終配布runtimeで確認。matching release／NSISと用途80例・README導線／配布収録が完了し、最小β技術blocker0・公開指示待ち。証拠 (maintainer-only record omitted from this review export)。正式363/17/380・PASS0と全正式条件・明示保留は保持。

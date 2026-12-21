@@ -264,7 +264,7 @@ export default function App() {
   const [pendingDiscardOpen, setPendingDiscardOpen] = useState(false)
   const [pendingDiscardError, setPendingDiscardError] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsTab, setSettingsTab] = useState<'basic' | 'account' | 'projects' | 'permissions' | 'notifications' | 'backup' | 'retention' | 'runtime' | 'bug-reports'>('basic')
+  const [settingsTab, setSettingsTab] = useState<'basic' | 'account' | 'projects' | 'permissions' | 'openbot' | 'notifications' | 'backup' | 'retention' | 'runtime' | 'bug-reports'>('basic')
   const settingsPanels = useRef<HTMLDivElement | null>(null)
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null)
   const [runtimeStatusLoading, setRuntimeStatusLoading] = useState(false)
@@ -853,14 +853,15 @@ export default function App() {
           <Tabs id="settings" label={language === 'ja' ? '設定カテゴリ' : 'Settings categories'} value={settingsTab} disabled={busy || accountManagementBusy || display.saving}
             items={[
               { value: 'basic', label: language === 'ja' ? '基本設定' : 'Basic settings' },
-              { value: 'bug-reports', label: language === 'ja' ? '不具合報告' : 'Bug reports' },
               { value: 'account', label: language === 'ja' ? 'アカウント' : 'Account' },
               ...(snapshot.account.is_admin ? [{ value: 'projects' as const, label: language === 'ja' ? 'プロジェクト' : 'Projects' }] : []),
               { value: 'permissions', label: language === 'ja' ? '権限・ルール' : 'Permissions & rules' },
+              { value: 'openbot', label: 'OpenBot' },
               { value: 'notifications', label: language === 'ja' ? '通知' : 'Notifications' },
               { value: 'retention', label: language === 'ja' ? 'データ保持' : 'Data retention' },
               ...(snapshot.account.is_admin ? [{ value: 'backup' as const, label: language === 'ja' ? 'バックアップ' : 'Backup' }] : []),
               { value: 'runtime', label: language === 'ja' ? '起動・常駐' : 'Startup & runtime' },
+              { value: 'bug-reports', label: language === 'ja' ? '不具合報告' : 'Bug reports' },
             ]} onChange={(next) => { setSettingsTab(next); if (settingsPanels.current) settingsPanels.current.scrollTop = 0 }} />
           <div className="settings-panels" ref={settingsPanels}>
           <section className="settings-panel" role="tabpanel" id="settings-panel-basic" aria-labelledby="settings-tab-basic" hidden={settingsTab !== 'basic'}>
@@ -991,6 +992,9 @@ export default function App() {
               <button className="text-button runtime-refresh" type="button" data-testid="windows-startup-refresh" onClick={() => void readStartupStatus()} disabled={startupStatusLoading || busy}>{t.retry}</button>
             </section>
           </section>
+          </section>
+          <section className="settings-panel" role="tabpanel" id="settings-panel-openbot" aria-labelledby="settings-tab-openbot" hidden={settingsTab !== 'openbot'}>
+            <p>{language === 'ja' ? 'OpenBot連携は現在CLIで設定します。設定コマンドは swarm openbot settings --help で確認できます。' : 'OpenBot integration is currently configured from the CLI. Run swarm openbot settings --help to see the available settings commands.'}</p>
           </section>
           <section className="settings-panel" role="tabpanel" id="settings-panel-notifications" aria-labelledby="settings-tab-notifications" hidden={settingsTab !== 'notifications'}>
           <NotificationSettingsPanel key={snapshot.account.id} accountId={snapshot.account.id} language={language} disabled={busy || runtimeStatus?.state !== 'running'} />

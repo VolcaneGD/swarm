@@ -91,11 +91,15 @@ fn validate(scope: &str, value: &Value) -> Result<(), Fault> {
             exact_keys(
                 value,
                 &["version", "treeWidth", "composerHeight"],
-                &["logExpanded"],
+                &["logExpanded", "descriptionExpanded", "composerExpanded"],
             ) && value["version"] == 1
                 && number_in(value, "treeWidth", 220.0, 480.0)
                 && number_in(value, "composerHeight", 200.0, 480.0)
                 && value.get("logExpanded").is_none_or(Value::is_boolean)
+                && value
+                    .get("descriptionExpanded")
+                    .is_none_or(Value::is_boolean)
+                && value.get("composerExpanded").is_none_or(Value::is_boolean)
         }
         "conversation_view" => matches!(value.as_str(), Some("timeline" | "threaded")),
         "thread_scroll" => valid_scroll(value),
@@ -230,6 +234,18 @@ mod tests {
             .is_err()
         );
         assert!(validate("conversation_view", &json!("unknown")).is_err());
+        for field in ["descriptionExpanded", "composerExpanded"] {
+            for valid in [true, false] {
+                let mut layout = json!({"version":1,"treeWidth":280,"composerHeight":230});
+                layout[field] = json!(valid);
+                assert!(validate("layout", &layout).is_ok());
+            }
+            for invalid in [json!(null), json!("true"), json!(1)] {
+                let mut layout = json!({"version":1,"treeWidth":280,"composerHeight":230});
+                layout[field] = invalid;
+                assert!(validate("layout", &layout).is_err());
+            }
+        }
         assert!(key_for_validation("account", "thread_scroll", Some("../bad")).is_err());
     }
 

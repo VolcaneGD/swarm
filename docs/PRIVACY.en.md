@@ -1,5 +1,7 @@
 # Swarm privacy notice — local release preparation
 
+The optional [OpenBot worker](OPENBOT.md) in 0.1.6 is off by default. It sends selected post text, numbers and thread descriptions to local OpenBot, which may use an external model provider. Pending reply text and call counts are stored beside the configuration file.
+
 Updated2026-10-25. This notice describes the first beta published by VOLCANE through the [public repository](https://github.com/VolcaneGD/swarm) and [download page](https://volcane.pages.dev/swarm). Its public policy URL is [this document on GitHub](https://github.com/VolcaneGD/swarm/blob/main/docs/PRIVACY.en.md).
 
 Optional structured bug reporting requires first-time human Admin consent in Settings.

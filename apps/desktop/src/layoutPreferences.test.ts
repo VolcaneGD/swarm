@@ -10,6 +10,12 @@ import {
 } from './layoutPreferences'
 
 describe('layout preference storage contract', () => {
+  it('restores disclosure flags with closed description and open composer defaults for old or invalid values', () => {
+    const legacy = { version: 1, treeWidth: 280, composerHeight: 230 }
+    expect(normalizeLayoutPreferences({ ...legacy, descriptionExpanded: true, composerExpanded: false })).toEqual({ ...legacy, descriptionExpanded: true, composerExpanded: false })
+    expect(normalizeLayoutPreferences({ ...legacy, descriptionExpanded: 'true', composerExpanded: 0 })).toEqual(legacy)
+    expect(normalizeLayoutPreferences({ ...legacy, descriptionExpanded: false, composerExpanded: true })).toEqual(legacy)
+  })
   beforeEach(() => window.localStorage.clear())
   afterEach(() => window.localStorage.clear())
 

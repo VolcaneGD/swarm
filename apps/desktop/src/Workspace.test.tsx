@@ -1010,6 +1010,36 @@ describe('read-only conversation workspace', () => {
     expect(separator?.getAttribute('aria-valuenow')).toBe(String(minimum))
   })
 
+  it('defaults description closed, preserves drafts while collapsing the composer, and restores account disclosure choices', async () => {
+    await render('en', 'disclosure-account')
+    await act(async () => { select('Release review'); await settle() })
+    const description = () => host.querySelector<HTMLDetailsElement>('.thread-description')!
+    const toggle = () => host.querySelector<HTMLButtonElement>('.composer-toggle')!
+    expect(description().open).toBe(false)
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+    fill('.composer-panel textarea', 'Keep this draft')
+    await act(async () => {
+      description().open = true
+      description().dispatchEvent(new Event('toggle'))
+      toggle().click()
+      await settle()
+    })
+    expect(host.querySelector('.composer-panel')).toBeNull()
+    expect(host.querySelector('[data-testid="composer-height-separator"]')).toBeNull()
+    expect(host.querySelector('.conversation-column')?.classList.contains('has-collapsed-composer')).toBe(true)
+    await act(async () => { toggle().click(); await settle() })
+    expect(host.querySelector<HTMLTextAreaElement>('.composer-panel textarea')?.value).toBe('Keep this draft')
+    await act(async () => { toggle().click(); await settle() })
+    await remount('en', 'disclosure-account')
+    await act(async () => { select('Release review'); await settle() })
+    expect(description().open).toBe(true)
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
+    await remount('en', 'another-disclosure-account')
+    await act(async () => { select('Release review'); await settle() })
+    expect(description().open).toBe(false)
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+  })
+
   it('persists Board and Composer sizes across workspace close and reopen for the same account', async () => {
     await render('en', 'persisted-account')
     const treeSeparator = host.querySelector<HTMLElement>('[role="separator"][aria-orientation="vertical"]')!
@@ -1119,6 +1149,36 @@ describe('read-only conversation workspace', () => {
       await flushing
       expect(saved).toHaveLength(2)
       expect(saved[1]).toMatchObject({ version: 1, treeWidth: 220, composerHeight: 230, logExpanded: true })
+    } finally {
+      if (previousInternals) Object.defineProperty(window, '__TAURI_INTERNALS__', previousInternals)
+      else delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+    }
+  })
+
+  it('flushes disclosure choices to the native database before close and restores them on remount', async () => {
+    const previousInternals = Object.getOwnPropertyDescriptor(window, '__TAURI_INTERNALS__')
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} })
+    let storedLayout: unknown = { version: 1, treeWidth: 280, composerHeight: 230 }
+    vi.mocked(guiPreferenceGet).mockImplementation(async (_accountId, { scope }) => ({ value: scope === 'layout' ? storedLayout : null, migration_allowed: false }))
+    vi.mocked(guiPreferenceSet).mockImplementation(async (_accountId, args) => {
+      if (args.scope === 'layout') storedLayout = args.value
+      return { saved: true }
+    })
+    try {
+      await render()
+      await act(async () => { select('Release review'); await settle() })
+      await act(async () => {
+        const description = host.querySelector<HTMLDetailsElement>('.thread-description')!
+        description.open = true
+        description.dispatchEvent(new Event('toggle'))
+        host.querySelector<HTMLButtonElement>('.composer-toggle')!.click()
+      })
+      await act(async () => { await flushRegisteredPreferences() })
+      expect(storedLayout).toMatchObject({ descriptionExpanded: true, composerExpanded: false })
+      await remount()
+      await act(async () => { select('Release review'); await settle() })
+      expect(host.querySelector<HTMLDetailsElement>('.thread-description')?.open).toBe(true)
+      expect(host.querySelector('.composer-toggle')?.getAttribute('aria-expanded')).toBe('false')
     } finally {
       if (previousInternals) Object.defineProperty(window, '__TAURI_INTERNALS__', previousInternals)
       else delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__

@@ -5,7 +5,11 @@ use swarm_cli::{Command, parse_args};
 
 #[test]
 fn bundled_skill_selection_and_local_model_examples_match_current_parser() {
-    let skill = include_str!("../../../.agents/skills/swarm-cli/SKILL.md");
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let relative = ".agents/skills/swarm-cli/SKILL.md";
+    let skill = std::fs::read_to_string(workspace.join(relative))
+        .or_else(|_| std::fs::read_to_string(workspace.join("..").join(relative)))
+        .expect("Swarm CLI Skill must exist in the standalone or shared workspace");
     assert!(
         !skill.contains("there is no common --project flag"),
         "bundled Skill contradicts current project selection"
@@ -70,6 +74,16 @@ fn reference_examples_parse_and_cover_every_public_command() {
             Command::Version => {
                 operations.insert("version".to_owned());
             }
+            Command::OpenBot { settings, .. } => {
+                operations.insert(
+                    if settings {
+                        "openbot.settings"
+                    } else {
+                        "openbot.run"
+                    }
+                    .to_owned(),
+                );
+            }
             Command::RuntimeStatus { .. } => {
                 operations.insert("runtime.status".to_owned());
             }
@@ -97,6 +111,7 @@ fn reference_examples_parse_and_cover_every_public_command() {
         }
     }
     let mut expected = BTreeSet::from(["help".to_owned(), "version".to_owned()]);
+    expected.extend(["openbot.settings".to_owned(), "openbot.run".to_owned()]);
     for action in ["submit", "status", "retry"] {
         expected.insert(format!("bug-report.{action}"));
     }

@@ -50,7 +50,7 @@ fn account_ui_preferences_are_human_scoped_validated_and_backed_up() {
     let (_root, mut service, admin) = fixture();
     let account = call(&mut service, "account.status", Some(&admin), json!({})).unwrap();
     let account_id = account["id"].as_str().unwrap();
-    let layout = json!({"version":1,"treeWidth":320,"composerHeight":260});
+    let layout = json!({"version":1,"treeWidth":320,"composerHeight":260,"descriptionExpanded":true,"composerExpanded":false});
     assert_eq!(
         call(
             &mut service,

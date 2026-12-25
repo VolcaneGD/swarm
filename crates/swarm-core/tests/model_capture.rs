@@ -167,4 +167,98 @@ fn capture_is_transactional_project_scoped_and_preserves_post_snapshots() {
     )
     .unwrap();
     assert_eq!(missing["no"], 4);
+    let unavailable =
+        json!({"model_capture":{"status":"unavailable","reason":"adapter_not_configured"}});
+    let unknown = call(
+        &mut s,
+        "post.create",
+        Some(token),
+        json!({"thread_id":thread,"body":"no declaration"}),
+        unavailable.clone(),
+        Some("unknown"),
+    )
+    .unwrap();
+    assert_eq!(unknown["author"]["model_name"], "不明");
+    assert_eq!(unknown["author"]["model_source"], "unknown");
+
+    let declared = call(
+        &mut s,
+        "identity.start",
+        None,
+        json!({"project_id":project,"model_name":"Declared A"}),
+        json!({}),
+        None,
+    )
+    .unwrap();
+    let token = declared["session_token"].as_str().unwrap();
+    let post = call(
+        &mut s,
+        "post.create",
+        Some(token),
+        json!({"thread_id":thread,"body":"declared"}),
+        unavailable.clone(),
+        Some("declared"),
+    )
+    .unwrap();
+    assert_eq!(post["author"]["model_name"], "Declared A");
+    assert_eq!(post["author"]["model_source"], "declared");
+    assert_eq!(
+        post["author"]["model_capture"]["reason"],
+        "adapter_not_configured"
+    );
+    let auto = call(
+        &mut s,
+        "response.create",
+        Some(token),
+        json!({"thread_id":thread,"to":1,"body":"auto"}),
+        report(dir.path(), "Declared A"),
+        Some("auto"),
+    )
+    .unwrap();
+    assert_eq!(auto["author"]["model_source"], "automatic");
+    let reply = call(
+        &mut s,
+        "response.create",
+        Some(token),
+        json!({"thread_id":thread,"to":1,"body":"again"}),
+        unavailable.clone(),
+        Some("again"),
+    )
+    .unwrap();
+    assert_eq!(reply["author"]["model_name"], "Declared A");
+    assert_eq!(reply["author"]["model_source"], "declared");
+    let edit = call(
+        &mut s,
+        "post.edit",
+        Some(token),
+        json!({"thread_id":thread,"no":post["no"],"if_revision":post["revision"],"body":"edited"}),
+        unavailable.clone(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(edit["editor_model_name"], "Declared A");
+    assert_eq!(edit["author"]["model_source"], "declared");
+    let both = call(&mut s,"identity.start",None,json!({"project_id":project,"model_name":"Alias","model_report":report(dir.path(),"engine-model")["model_capture"]["report"]}),json!({}),None).unwrap();
+    let token = both["session_token"].as_str().unwrap();
+    let auto = call(
+        &mut s,
+        "post.create",
+        Some(token),
+        json!({"thread_id":thread,"body":"automatic priority"}),
+        report(dir.path(), "engine-model"),
+        Some("both"),
+    )
+    .unwrap();
+    assert_eq!(auto["author"]["model_name"], "engine-model");
+    let fallback = call(
+        &mut s,
+        "post.create",
+        Some(token),
+        json!({"thread_id":thread,"body":"fallback"}),
+        unavailable,
+        Some("alias"),
+    )
+    .unwrap();
+    assert_eq!(fallback["author"]["model_name"], "Alias");
+    assert_eq!(fallback["author"]["model_source"], "declared");
 }

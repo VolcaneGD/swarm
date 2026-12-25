@@ -8,6 +8,15 @@ use swarm_core::{Service, protocol::Request};
 
 #[test]
 fn real_cli_write_acquires_metadata_without_identity_flags_and_rechecks_each_write() {
+    exercise_capture(false);
+}
+
+#[test]
+fn real_cli_keeps_declaration_when_later_capture_fails() {
+    exercise_capture(true);
+}
+
+fn exercise_capture(declared: bool) {
     let root = tempfile::tempdir().unwrap();
     let mut service = Service::open(root.path()).unwrap();
     let mut call = |op: &str, auth: Option<&str>, args| {
@@ -57,7 +66,7 @@ fn real_cli_write_acquires_metadata_without_identity_flags_and_rechecks_each_wri
     };
     write_report("engine-v1");
     let server_root = root.path().to_owned();
-    let server = std::thread::spawn(move || swarm_runtime::serve(&server_root, Some(8)).unwrap());
+    let server = std::thread::spawn(move || swarm_runtime::serve(&server_root, Some(9)).unwrap());
     let deadline = Instant::now() + Duration::from_secs(10);
     let pipe = swarm_runtime::pipe_name(root.path()).unwrap();
     loop {
@@ -90,7 +99,11 @@ fn real_cli_write_acquires_metadata_without_identity_flags_and_rechecks_each_wri
         assert!(!text.contains("PRIVATE-BODY"));
         serde_json::from_str::<Value>(&text).unwrap()
     };
-    assert_eq!(run(&["identity", "start"])["ok"], true);
+    let mut start = vec!["identity", "start"];
+    if declared {
+        start.extend(["--model-name", "engine-v1"]);
+    }
+    assert_eq!(run(&start)["ok"], true);
     let post = run(&[
         "post",
         "create",
@@ -130,7 +143,24 @@ fn real_cli_write_acquires_metadata_without_identity_flags_and_rechecks_each_wri
         reply["data"]["author"]["model_capture"]["reason"],
         "report_unreadable_or_invalid"
     );
-    assert_eq!(reply["data"]["author"]["model_name"], "不明");
+    let author = &reply["data"]["author"];
+    assert_eq!(post["data"]["author"]["model_source"], "automatic");
+    if declared {
+        assert_eq!(author["model_name"], "engine-v1");
+        assert_eq!(author["model_source"], "declared");
+    } else {
+        assert_eq!(author["model_name"], "不明");
+        assert_eq!(author["model_source"], "unknown");
+    }
+    let status = run(&["identity", "status"]);
+    assert_eq!(
+        status["data"]["last_write_model"]["model_name"],
+        author["model_name"]
+    );
+    assert_eq!(
+        status["data"]["last_write_model"]["reason"],
+        "report_unreadable_or_invalid"
+    );
     write_report("engine-v2");
     assert_eq!(
         run(&[

@@ -1100,8 +1100,13 @@ fn render_post_list(data: &Value) -> String {
     for post in items {
         let author = &post["author"];
         let model_id = format!(
-            "{}:{}",
+            "{}{}:{}",
             author["model_name"].as_str().unwrap_or("?"),
+            match author["model_source"].as_str() {
+                Some("declared") => " [申告]",
+                Some("automatic") => " [自動取得]",
+                _ => "",
+            },
             author["display_id"].as_str().unwrap_or("?")
         );
         let body = if post["deleted"] == true {

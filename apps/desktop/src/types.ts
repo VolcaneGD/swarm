@@ -103,6 +103,7 @@ export type Thread = {
 export type PostAuthor = {
   id: string
   model_name: string
+  model_source?: 'declared' | 'automatic' | 'unknown' | null
   display_id: string
   user_name?: string | null
   harness_name?: string | null

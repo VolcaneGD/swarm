@@ -220,11 +220,33 @@ fn model(db: &Connection, args: &Value, project: &str) -> Result<(String, &'stat
         )),
     }
 }
+// A declaration is a display fallback, never an authorization attribute.
+fn remember_declaration(db: &Connection, id: &str, args: &Value) -> Result<(), Fault> {
+    if let Some(name) = args["model_name"].as_str().map(str::trim).filter(|s| {
+        !matches!(*s, "" | "不明" | "ローカルモデル") && !s.eq_ignore_ascii_case("unknown")
+    }) {
+        if name.len() > 256
+            || name.chars().any(char::is_control)
+            || name.eq_ignore_ascii_case("user")
+        {
+            return Err(invalid_report());
+        }
+        db.execute(
+            "INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?1,?2)",
+            params![format!("declared-model-v1:{id}"), name],
+        )?;
+    }
+    Ok(())
+}
+
 pub(crate) fn public(db: &Connection, id: &str) -> Result<Value, Fault> {
-    db.query_row("SELECT id,project_id,model_name,model_source,display_id,expires_at,created_at FROM ai_identities WHERE id=?1",[id],|row|Ok(json!({
+    db.query_row("SELECT id,project_id,model_name,model_source,display_id,expires_at,created_at,
+        COALESCE((SELECT value FROM app_metadata WHERE key='declared-model-v1:' || ai_identities.id),
+        CASE WHEN model_source='declared' THEN model_name END) FROM ai_identities WHERE id=?1",[id],|row|Ok(json!({
         "id":row.get::<_,String>(0)?,"project_id":row.get::<_,String>(1)?,"model_name":row.get::<_,String>(2)?,
         "model_source":row.get::<_,String>(3)?,"display_id":row.get::<_,String>(4)?,
         "expires_at":row.get::<_,String>(5)?,"created_at":row.get::<_,String>(6)?,
+        "declared_model_name":row.get::<_,Option<String>>(7)?,
         "thread_rules_guidance":crate::thread_rules::guidance()
     }))).optional()?.ok_or_else(Fault::authentication)
 }
@@ -292,6 +314,7 @@ pub(crate) fn start(db: &Connection, args: &Value) -> Result<Value, Fault> {
     )?;
     db.execute("INSERT INTO ai_identities(id,project_id,model_name,model_source,display_id,expires_at,resume_hash,created_at) VALUES(?1,?2,?3,?4,?5,?6,'',?7)",
         params![id,project,name,source,display,deadline(),timestamp()])?;
+    remember_declaration(db, &id, args)?;
     record_harness(db, &id, args)?;
     grant(db, &id)
 }
@@ -305,6 +328,7 @@ pub(crate) fn resume(db: &Connection, args: &Value) -> Result<Value, Fault> {
     if !eligible {
         return Err(Fault::authentication());
     }
+    remember_declaration(db, id, args)?;
     record_harness(db, id, args)?;
     db.execute(
         "UPDATE ai_identities SET expires_at=?1 WHERE id=?2",
@@ -319,7 +343,21 @@ pub(crate) fn dispatch(
     id: &str,
 ) -> Result<Value, Fault> {
     match operation {
-        "identity.status" => public(db, id),
+        "identity.status" => {
+            let mut status = public(db, id)?;
+            let last: Option<String> = db
+                .query_row(
+                    "SELECT value FROM app_metadata WHERE key=?1",
+                    [format!("last-model-v1:{id}")],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(last) = last {
+                status["last_write_model"] =
+                    serde_json::from_str(&last).map_err(|_| Fault::internal())?;
+            }
+            Ok(status)
+        }
         "identity.release" => {
             db.execute("DELETE FROM ai_sessions WHERE actor_id=?1", [id])?;
             Ok(json!({"released":true,"id":id}))
@@ -343,6 +381,10 @@ pub(crate) fn dispatch(
                     "A model change requires a new identity",
                 ));
             }
+            if current["model_source"] == "declared" && source == "automatic" {
+                remember_declaration(db, id, &current)?;
+            }
+            remember_declaration(db, id, args)?;
             if name != "不明" && (current["model_source"] != "automatic" || source == "automatic")
             {
                 db.execute(

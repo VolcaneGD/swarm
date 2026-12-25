@@ -244,7 +244,10 @@ function pageLoadingLabel(language: Language) {
 function authorLabel(post: Post, language: Language) {
   const display = post.author?.display_id || words[language].unknown
   const known = (value?: string | null) => !value || ['不明', 'unknown', 'user'].includes(value.toLowerCase()) ? words[language].unknown : value
-  const model = known(post.author?.model_name)
+  const source = post.author?.model_source
+  const label = source === 'declared' ? (language === 'ja' ? '申告' : 'Declared')
+    : source === 'automatic' ? (language === 'ja' ? '自動取得' : 'Automatic') : ''
+  const model = known(post.author?.model_name) + (label ? ` [${label}]` : '')
   const harness = known(post.author?.harness_name)
   return `No.${post.no} ID: ${display} (${model}: ${harness})`
 }

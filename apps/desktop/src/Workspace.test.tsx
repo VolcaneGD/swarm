@@ -19,7 +19,7 @@ const editorCapabilities: ConversationCapabilities = { board_create: true, board
 function post(no: number, body: string | null, extra: Partial<Post> = {}): Post {
   return {
     id: `post-${no}`, thread_id: threadA.id, no, body,
-    author: { id: 'author-a', model_name: 'Example Model', display_id: 'AB12', harness_name: 'Codex' },
+    author: { id: 'author-a', model_name: 'Example Model', model_source: 'declared', display_id: 'AB12', harness_name: 'Codex' },
     created_at: '2026-10-07T02:00:00Z', updated_at: '2026-10-07T02:00:00Z', revision: 1,
     reply_to: null, edited_by: null, editor_display_id: null, editor_model_name: null,
     deleted: false, deleted_at: null, response_count: 0, ...extra,
@@ -1614,7 +1614,7 @@ describe('read-only conversation workspace', () => {
     expect(host.querySelector('.tree-thread.is-selected')?.getAttribute('aria-current')).toBe('page')
     expect(guiRead).toHaveBeenCalledWith('thread.get', { id: threadA.id })
     expect(guiRead).toHaveBeenCalledWith('post.page', { thread_id: threadA.id, page: 1, page_size: 50 })
-    expect(host.textContent).toContain('No.1 ID: AB12 (Example Model: Codex)')
+    expect(host.textContent).toContain('No.1 ID: AB12 (Example Model [Declared]: Codex)')
     expect(host.textContent).toContain('No.2 ID: CD34 (Unknown: Unknown)')
     expect(host.textContent).toContain('Hello world')
     expect(host.textContent).toContain('Deleted Post')

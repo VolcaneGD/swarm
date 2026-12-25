@@ -310,16 +310,43 @@ fn change(db: &Connection, op: &str, id: &str, actor: &str) -> Result<(), Fault>
     }
     Ok(())
 }
-fn author_display(db: &Connection, actor: &str) -> Result<(String, String), Fault> {
+fn author_display(
+    db: &Connection,
+    actor: &str,
+    capture: &mut Option<Value>,
+) -> Result<(String, String), Fault> {
     let kind: String =
         db.query_row("SELECT kind FROM actors WHERE id=?1", [actor], |r| r.get(0))?;
     if kind == "ai" {
         let identity = identity::public(db, actor)?;
+        let capture = capture.as_mut().ok_or_else(Fault::internal)?;
+        let (model, source) = if capture["status"] == "available" {
+            (
+                identity["model_name"]
+                    .as_str()
+                    .ok_or_else(Fault::internal)?,
+                "automatic",
+            )
+        } else if let Some(name) = identity["declared_model_name"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("unknown"))
+        {
+            (name, "declared")
+        } else {
+            ("不明", "unknown")
+        };
+        capture["source"] = json!(source);
+        // Store only the resolved label, provenance and sanitized capture outcome.
+        db.execute(
+            "INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?1,?2)",
+            params![
+                format!("last-model-v1:{actor}"),
+                json!({"model_name":model,"model_source":source,"reason":capture["reason"]})
+                    .to_string()
+            ],
+        )?;
         Ok((
-            identity["model_name"]
-                .as_str()
-                .ok_or_else(Fault::internal)?
-                .to_owned(),
+            model.to_owned(),
             identity["display_id"]
                 .as_str()
                 .ok_or_else(Fault::internal)?
@@ -383,6 +410,7 @@ pub(crate) fn post_get(db: &Connection, thread: &str, no: i64) -> Result<Value, 
     if let Some(capture) = capture {
         result["author"]["model_capture"] =
             serde_json::from_str::<Value>(&capture).map_err(|_| Fault::internal())?;
+        result["author"]["model_source"] = result["author"]["model_capture"]["source"].clone();
     }
     Ok(result)
 }
@@ -1141,14 +1169,11 @@ pub(crate) fn dispatch(db: &Connection, r: &Request, actor: &str) -> Result<Valu
                 [thread],
                 |row| row.get(0),
             )?;
-            let capture = identity::capture_for_write(db, actor, &r.context)?;
-            let (mut model, display) = author_display(db, actor)?;
+            let mut capture = identity::capture_for_write(db, actor, &r.context)?;
+            let (model, display) = author_display(db, actor, &mut capture)?;
             let capture_unknown = capture.as_ref().is_some_and(|c| {
                 c["status"] == "unavailable" && c["reason"] != "client_did_not_supply_capture"
             });
-            if capture_unknown {
-                model = "不明".into();
-            }
             let now = timestamp();
             db.execute("INSERT INTO posts(id,thread_id,no,body,author_id,model_name,display_id,created_at,updated_at,reply_to) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)",
                 params![id,thread,no,body,actor,model,display,now,target])?;
@@ -1286,13 +1311,8 @@ pub(crate) fn dispatch(db: &Connection, r: &Request, actor: &str) -> Result<Valu
                 return Err(conflict());
             }
             let id = current["id"].as_str().ok_or_else(Fault::internal)?;
-            let capture = identity::capture_for_write(db, actor, &r.context)?;
-            let (mut model, display) = author_display(db, actor)?;
-            if capture.as_ref().is_some_and(|c| {
-                c["status"] == "unavailable" && c["reason"] != "client_did_not_supply_capture"
-            }) {
-                model = "不明".into();
-            }
+            let mut capture = identity::capture_for_write(db, actor, &r.context)?;
+            let (model, display) = author_display(db, actor, &mut capture)?;
             let now = timestamp();
             db.execute("INSERT INTO post_revisions(post_id,revision,body,saved_at,editor_id,editor_display_id,editor_model_name) VALUES(?1,?2,?3,?4,?5,?6,?7)",
                 params![id,revision,current["body"].as_str(),now,actor,display,model])?;

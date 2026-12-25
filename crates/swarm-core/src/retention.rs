@@ -370,8 +370,12 @@ fn purge_expired_orphan_identities(
     for (id, display_id) in &candidates {
         db.execute("DELETE FROM ai_sessions WHERE actor_id=?1", [id])?;
         db.execute(
-            "DELETE FROM app_metadata WHERE key=?1",
-            [format!("identity-harness-v1:{id}")],
+            "DELETE FROM app_metadata WHERE key IN (?1,?2,?3)",
+            [
+                format!("identity-harness-v1:{id}"),
+                format!("declared-model-v1:{id}"),
+                format!("last-model-v1:{id}"),
+            ],
         )?;
         db.execute("DELETE FROM ai_identities WHERE id=?1", [id])?;
         db.execute(

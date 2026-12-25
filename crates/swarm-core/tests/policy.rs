@@ -1013,7 +1013,8 @@ fn local_unknown_posts_keep_their_author_snapshot_after_report_enrichment() {
         json!({"thread_id":thread["id"],"body":"Before"}),
     )
     .unwrap();
-    assert_eq!(first["author"]["model_name"], "ローカルモデル");
+    assert_eq!(first["author"]["model_name"], "不明");
+    assert_eq!(first["author"]["model_source"], "unknown");
     let named = call(&mut service,"identity.model",token,json!({"model_report":{"client":"openai-compatible","session_id":"response","project_root":root.path(),"model_name":"ReportedLocal","basis":"response"},"model_local":true})).unwrap();
     assert_eq!(named["id"], grant["identity"]["id"]);
     let next = call(
@@ -1023,7 +1024,10 @@ fn local_unknown_posts_keep_their_author_snapshot_after_report_enrichment() {
         json!({"thread_id":thread["id"],"body":"After"}),
     )
     .unwrap();
-    assert_eq!(next["author"]["model_name"], "ReportedLocal");
+    assert_eq!(named["model_name"], "ReportedLocal");
+    // No current capture or declaration accompanied this legacy RPC.
+    assert_eq!(next["author"]["model_name"], "不明");
+    assert_eq!(next["author"]["model_source"], "unknown");
     assert_eq!(next["author"]["harness_name"], "不明");
     let past = call(
         &mut service,
@@ -1032,7 +1036,7 @@ fn local_unknown_posts_keep_their_author_snapshot_after_report_enrichment() {
         json!({"thread_id":thread["id"],"no":first["no"]}),
     )
     .unwrap();
-    assert_eq!(past["author"]["model_name"], "ローカルモデル");
+    assert_eq!(past["author"]["model_name"], "不明");
 }
 
 #[test]
@@ -1156,7 +1160,9 @@ fn new_harness_reports_snapshot_labels_but_do_not_grant_posting_permissions() {
             json!({"thread_id":thread["id"],"body":"With grant"}),
         )
         .unwrap();
-        assert_eq!(post["author"]["model_name"], "Model");
+        assert_eq!(grant["identity"]["model_name"], "Model");
+        assert_eq!(post["author"]["model_name"], "不明");
+        assert_eq!(post["author"]["model_source"], "unknown");
         assert_eq!(post["author"]["harness_name"], label);
     }
 }

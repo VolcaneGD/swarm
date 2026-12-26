@@ -71,7 +71,11 @@ function MarkdownBody({
     },
     img({ alt, src }) {
       const remote = typeof src === 'string' && imageUrl(src)
-      if (remote) return <PostImage key={remote.small} remote={remote} label={alt || String(src)} ja={language === 'ja'} fallback={alt || String(src)} />
+      if (remote) {
+        const url = normalizeSafeExternalUrl(String(src))!
+        const fallback = <button type="button" className="markdown-link" onClick={event => onOpenLink(url, event.currentTarget)}>{alt || url}</button>
+        return <PostImage key={url} remote={remote} label={alt || url} ja={language === 'ja'} fallback={fallback} />
+      }
       const description = alt?.trim() || imageText
       return <span className="markdown-image-placeholder" data-testid="markdown-image-placeholder" role="img" aria-label={description}>{imageText}{alt?.trim() ? `: ${alt.trim()}` : ''}</span>
     },

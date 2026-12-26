@@ -3,7 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { normalizeSafeExternalUrl } from './safe-links'
 import './PostImage.css'
 
-type Preview = { small: string; large: string }
+type SizePair = { small: string; large: string }
+type Preview = SizePair & { alternate?: SizePair; original?: string }
 export function imageUrl(raw: string): Preview | null {
   const safe = normalizeSafeExternalUrl(raw)
   if (!safe) return null
@@ -11,14 +12,24 @@ export function imageUrl(raw: string): Preview | null {
   const host = url.hostname
   if (url.protocol !== 'https:' || url.port || !host.includes('.') ||
     /(?:^|\.)localhost$|\.local$|\.internal$|\.invalid$|\.\d+$/i.test(host)) return null
-  if (host === 'drive.google.com') {
-    const id = /^\/file\/d\/([\w-]+)(?:\/|$)/.exec(url.pathname)?.[1] ||
-      (/^\/(?:open|uc|thumbnail)$/.test(url.pathname) && url.searchParams.get('id'))
+  if (host === 'drive.google.com' || host === 'drive.usercontent.google.com' || host === 'docs.google.com') {
+    const path = url.pathname.replace(/^\/(?:drive\/)?u\/\d+\//, '/')
+    const file = /^\/file\/(?:u\/\d+\/)?d\/([\w-]+)(?:\/(?:view|preview|edit))?\/?$/.exec(path)
+    const query = /^\/(?:open|uc|thumbnail|download)\/?$/.test(path)
+    const id = file?.[1] ?? (query ? url.searchParams.get('id') : null)
     if (!id || !/^[\w-]{10,200}$/.test(id)) return null
-    const key = url.searchParams.get('resourcekey')
-    const base = 'https://drive.google.com/thumbnail?id=' + id +
-      (key ? '&resourcekey=' + encodeURIComponent(key) : '') + '&sz=w'
-    return { small: base + '480', large: base + '2048' }
+    const key = url.searchParams.get('resourcekey') ?? url.searchParams.get('resourceKey')
+    if (key && !/^[\w-]{1,256}$/.test(key)) return null
+    // Forward only the file identifier and the link's resource key, never tracking parameters.
+    const resource = key ? '&resourcekey=' + key : ''
+    const base = 'https://drive.google.com/thumbnail?id=' + id + resource + '&sz=w'
+    const direct = (width: number) => 'https://lh3.googleusercontent.com/d/' + id + '=w' + width +
+      (key ? '?resourcekey=' + key : '')
+    return {
+      small: base + '480', large: base + '2048',
+      alternate: { small: direct(480), large: direct(2048) },
+      original: 'https://drive.usercontent.google.com/download?export=view&id=' + id + resource,
+    }
   }
   return /\.(png|jpe?g|webp|gif)$/i.test(url.pathname) ? { small: safe, large: safe } : null
 }
@@ -31,6 +42,9 @@ export function localPictures() {
     if (!node.children || ['a','pre','script','style'].includes(node.tagName || '')) return
     node.children = node.children.flatMap(child => {
       if (child.type !== 'text' || !child.value) { visit(child); return [child] }
+      if (node.tagName === 'code' && imageUrl(child.value)?.alternate) {
+        return [{ type:'element', tagName:'a', properties:{ href:child.value }, children:[child] } as Node]
+      }
       const parts: Node[] = []
       let end = 0
       for (const m of child.value.matchAll(pattern)) {
@@ -54,7 +68,9 @@ export default function PostImage({ path, remote, fallback, ja, label }: {
   const [local, setLocal] = useState('')
   const [failed, fail] = useState(false)
   const [open, expand] = useState(false)
-  const [smallOnly, limit] = useState(false)
+  const [route, setRoute] = useState(0)
+  const [largeIndex, setLargeIndex] = useState(0)
+  const [loaded, setLoaded] = useState(false)
   useEffect(() => {
     if (!path || !button.current) return
     let gone = false
@@ -74,20 +90,35 @@ export default function PostImage({ path, remote, fallback, ja, label }: {
     else load()
     return () => { gone = true; observer?.disconnect(); if (blob) URL.revokeObjectURL(blob) }
   }, [path])
-  if (failed) return <>{fallback}</>
-  const src = remote?.small || local
+  const alternate = remote?.alternate
+  if (failed && !alternate) return <>{fallback}</>
+  if (failed) return <span className="drive-unavailable">
+    {fallback}
+    <small>{ja ? 'プレビューを取得できません。元のリンクで閲覧権限をご確認ください。' : 'Preview unavailable. Check access at the original link.'}</small>
+    <button type="button" className="markdown-link" onClick={() => {
+      setRoute(0); fail(false)
+    }}>{ja ? '再試行' : 'Retry'}</button>
+    {route !== 2 && <button type="button" className="markdown-link" onClick={() => {
+      setRoute(2); fail(false)
+    }}>{ja ? '元ファイルを画像として読み込む' : 'Load original file as an image'}</button>}
+  </span>
+  const src = (route === 2 ? remote?.original : route === 1 ? alternate?.small : remote?.small) || local
+  const sizes = route === 2 ? [src] : [...new Set([
+    route === 1 ? alternate?.large : remote?.large,
+    route === 1 ? remote?.large : alternate?.large, src,
+  ].filter(Boolean))]
   const title = (ja ? '画像を拡大 ' : 'Enlarge image ') + label
   return <>
-    <button className="post-picture" disabled={!src} ref={button} type="button" aria-label={title}
-      title={label} onClick={() => { expand(true); dialog.current?.showModal() }}>
-      {src && <img loading="lazy" referrerPolicy="no-referrer" src={src} alt={label} onError={() => fail(true)} />}
+    <button className="post-picture" disabled={!src} data-loading={!loaded || undefined} ref={button} type="button" aria-label={title}
+      title={label} onClick={() => { setLargeIndex(0); expand(true); dialog.current?.showModal() }}>
+      {src && <img key={route} loading="lazy" onLoad={() => setLoaded(true)} referrerPolicy="no-referrer" src={src} alt={label} onError={() => route === 0 && alternate ? setRoute(1) : fail(true)} />}
       <span aria-hidden="true">⤢</span>
     </button>
     <dialog ref={dialog} className="post-picture-view" aria-label={title}
       onClose={() => { expand(false); button.current?.focus() }}
       onClick={e => { if (e.target === dialog.current) dialog.current.close() }}>
       {open && <><button className="button button-secondary" type="button" onClick={() => dialog.current?.close()}>{ja ? '閉じる' : 'Close'}</button>
-        <img alt={label} referrerPolicy="no-referrer" src={smallOnly ? src : remote?.large || src} onError={() => limit(true)} /></>}
+        <img alt={label} referrerPolicy="no-referrer" src={sizes[largeIndex]} onError={() => { if (largeIndex + 1 < sizes.length) setLargeIndex(largeIndex + 1) }} /></>}
     </dialog>
   </>
 }

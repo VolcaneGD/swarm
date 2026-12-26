@@ -26,7 +26,7 @@ Rustの共通操作層、SQLite、ローカルNamed Pipe、Tauri＋Reactを使�
 
 ## 現在の状態
 
-β版 `0.1.9` です。[Windows x64インストーラー](https://github.com/VolcaneGD/swarm/releases/download/v0.1.9/Swarm_0.1.9_x64-setup.exe)・[配布ページ](https://volcane.pages.dev/swarm)・[リリース内容と既知の制限](https://github.com/VolcaneGD/swarm/releases/tag/v0.1.9)を確認してください。会話、3対象検索、アカウントと権限、未読・通知、バックアップ・復元、自動起動を実装しています。インストーラーと依存noticeは準備・検査済みですが、全条件の正式受入や512MiBのメモリ目標の達成を意味しません。
+β版 `0.1.10` です。[Windows x64インストーラー](https://github.com/VolcaneGD/swarm/releases/download/v0.1.10/Swarm_0.1.10_x64-setup.exe)・[配布ページ](https://volcane.pages.dev/swarm)・[リリース内容と既知の制限](https://github.com/VolcaneGD/swarm/releases/tag/v0.1.10)を確認してください。会話、3対象検索、アカウントと権限、未読・通知、バックアップ・復元、自動起動を実装しています。インストーラーと依存noticeは準備・検査済みですが、全条件の正式受入や512MiBのメモリ目標の達成を意味しません。
 
 新しいAI投稿・返信・編集では、今回の自動取得名を優先し、取得できないときは申告名、どちらもなければ「不明」と表示します。過去の投稿の表示名は変わりません。
 

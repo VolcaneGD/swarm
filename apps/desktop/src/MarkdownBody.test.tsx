@@ -142,11 +142,41 @@ it('previews direct URLs, Drive and absolute local paths, with modal and link fa
     await act(async () => { modal.dispatchEvent(new Event('close')) })
     expect(modal.querySelector('img')).toBeNull()
     await act(async () => { tiles[2].querySelector('img')!.dispatchEvent(new Event('error')) })
+    expect(tiles[2].querySelector('img')?.src).toBe('https://lh3.googleusercontent.com/d/abcdefghijklmno=w480')
+    await act(async () => { tiles[2].querySelector('img')!.dispatchEvent(new Event('error')) })
     expect(host.querySelector('.markdown-link')?.textContent).toContain('drive.google.com/file/')
   } finally { spy.mockRestore(); vi.unstubAllGlobals() }
 })
 
 it('leaves code blocks, ordinary links and network paths alone', async () => {
   await render('~~~\nD:\\example.jpg\n~~~\n\nhttps://127.0.0.1/x.jpg\n\nhttps://example.org/text\n\n\\\\server\\test.png')
+  expect(host.querySelector('.post-picture')).toBeNull()
+})
+
+it('preserves the resource key, limits retries, and loads originals only on request', async () => {
+  const drive = 'https://drive.google.com/file/u/1/d/abcDEF1234_-5/view?resourcekey=0-abc&usp=drivesdk'
+  await render('`' + drive + '`')
+  const src = () => host.querySelector<HTMLImageElement>('.post-picture img')?.src
+  const error = () => act(async () => { host.querySelector('.post-picture img')!.dispatchEvent(new Event('error')) })
+  expect(src()).toBe('https://drive.google.com/thumbnail?id=abcDEF1234_-5&resourcekey=0-abc&sz=w480')
+  await error()
+  expect(src()).toBe('https://lh3.googleusercontent.com/d/abcDEF1234_-5=w480?resourcekey=0-abc')
+  await error()
+  expect(src()).toBeUndefined()
+  const click = (text:string) => act(async () => {
+    Array.from(host.querySelectorAll('button')).find(b => b.textContent === text)!.click()
+  })
+  await click('Retry')
+  expect(src()).toContain('thumbnail?id=')
+  await error()
+  await error()
+  await click('Load original file as an image')
+  expect(src()).toBe('https://drive.usercontent.google.com/download?export=view&id=abcDEF1234_-5&resourcekey=0-abc')
+  await error()
+  expect(host.textContent).toContain(drive)
+})
+
+it('leaves Drive folders, impostors and malformed file IDs as links', async () => {
+  await render(['https://drive.google.com/drive/folders/abcDEF123456', 'https://drive.google.com.example.org/file/d/abcDEF123456/view', 'https://drive.google.com/open?id=x'].join('\n\n'))
   expect(host.querySelector('.post-picture')).toBeNull()
 })

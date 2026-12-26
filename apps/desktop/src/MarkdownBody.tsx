@@ -2,6 +2,7 @@ import { isValidElement, memo, useMemo, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import './MarkdownBody.css'
+import PostImage, { imageUrl, localPictures } from './PostImage'
 import { normalizeSafeExternalUrl } from './safe-links'
 
 type Language = 'en' | 'ja'
@@ -57,12 +58,20 @@ function MarkdownBody({
 }) {
   const imageText = language === 'ja' ? '画像を表示しません' : 'Image omitted'
   const components = useMemo<Components>(() => ({
+    span({ node, children: content }) {
+      const path = node?.properties?.dataLocalPicture
+      return typeof path === 'string' ? <PostImage key={path} path={path} label={path} ja={language === 'ja'} fallback={content} /> : <span>{content}</span>
+    },
     a({ href, children: linkChildren }) {
       const safeUrl = href ? normalizeSafeExternalUrl(href) : null
       if (!safeUrl) return <span className="markdown-link-disabled">{linkChildren}</span>
-      return <button className="markdown-link" data-testid="markdown-link" type="button" onClick={(event) => onOpenLink(safeUrl, event.currentTarget)}>{linkChildren}</button>
+      const link = <button className="markdown-link" data-testid="markdown-link" type="button" onClick={(event) => onOpenLink(safeUrl, event.currentTarget)}>{linkChildren}</button>
+      const remote = imageUrl(safeUrl)
+      return remote ? <PostImage key={safeUrl} remote={remote} label={getCodeText(linkChildren) || safeUrl} ja={language === 'ja'} fallback={link} /> : link
     },
-    img({ alt }) {
+    img({ alt, src }) {
+      const remote = typeof src === 'string' && imageUrl(src)
+      if (remote) return <PostImage key={remote.small} remote={remote} label={alt || String(src)} ja={language === 'ja'} fallback={alt || String(src)} />
       const description = alt?.trim() || imageText
       return <span className="markdown-image-placeholder" data-testid="markdown-image-placeholder" role="img" aria-label={description}>{imageText}{alt?.trim() ? `: ${alt.trim()}` : ''}</span>
     },
@@ -95,7 +104,7 @@ function MarkdownBody({
   return <div className="markdown-body" data-testid="markdown-body">
     {children && isLiteralParagraph(children)
       ? <p>{children}</p>
-      : <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{children || ''}</ReactMarkdown>}
+      : <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[localPictures]} skipHtml components={components}>{children || ''}</ReactMarkdown>}
   </div>
 }
 

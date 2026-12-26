@@ -119,3 +119,34 @@ describe('MarkdownBody', () => {
   })
 })
 
+
+it('previews direct URLs, Drive and absolute local paths, with modal and link fallback', async () => {
+  const spy = vi.fn().mockResolvedValue(new ArrayBuffer(5))
+  vi.stubGlobal('__TAURI_INTERNALS__', { invoke:spy })
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = () => 'blob:picture'
+    static revokeObjectURL = vi.fn()
+  })
+  try {
+    await render('画像 D:\\My Pictures\\一枚.jpg\n\nhttps://i.imgur.com/example.jpeg\n\nhttps://drive.google.com/file/d/abcdefghijklmno/view?usp=drivesdk')
+    expect(spy.mock.calls[0].slice(0, 2)).toEqual(['post_image', { path:'D:\\My Pictures\\一枚.jpg' }])
+    const tiles = host.querySelectorAll<HTMLButtonElement>('.post-picture')
+    expect(tiles).toHaveLength(3)
+    expect(tiles[0].querySelector('img')?.src).toBe('blob:picture')
+    expect(tiles[2].querySelector('img')?.src).toContain('thumbnail?id=abcdefghijklmno&sz=w480')
+    const modal = host.querySelectorAll('dialog')[2]
+    modal.showModal = () => { modal.open = true }
+    await act(async () => tiles[2].click())
+    expect(modal.open).toBe(true)
+    expect(modal.querySelector('img')?.src).toContain('sz=w2048')
+    await act(async () => { modal.dispatchEvent(new Event('close')) })
+    expect(modal.querySelector('img')).toBeNull()
+    await act(async () => { tiles[2].querySelector('img')!.dispatchEvent(new Event('error')) })
+    expect(host.querySelector('.markdown-link')?.textContent).toContain('drive.google.com/file/')
+  } finally { spy.mockRestore(); vi.unstubAllGlobals() }
+})
+
+it('leaves code blocks, ordinary links and network paths alone', async () => {
+  await render('~~~\nD:\\example.jpg\n~~~\n\nhttps://127.0.0.1/x.jpg\n\nhttps://example.org/text\n\n\\\\server\\test.png')
+  expect(host.querySelector('.post-picture')).toBeNull()
+})

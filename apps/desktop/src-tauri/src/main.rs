@@ -18,6 +18,7 @@ use tauri_plugin_opener::OpenerExt;
 
 mod launch;
 mod links;
+mod post_image;
 mod updates;
 mod window_state;
 
@@ -1064,6 +1065,7 @@ fn run() -> Result<(), &'static str> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            post_image::post_image,
             gui_snapshot,
             gui_notification_activation,
             gui_notification_ack,

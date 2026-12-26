@@ -173,7 +173,8 @@ fn validate_arguments(request: &Request) -> Result<(), Fault> {
         | "account.list"
         | "role.list"
         | "authorization.capabilities"
-        | "rules.capabilities" => &[],
+        | "rules.capabilities"
+        | "ai.sessions.list" => &[],
         "rules.get" => &["project_id", "recovery_id"],
         "rules.validate" => &["project_id", "source"],
         "rules.save" => &[
@@ -240,12 +241,17 @@ fn validate_arguments(request: &Request) -> Result<(), Fault> {
         "display.settings.set" => &["language", "theme"],
         "ui.preferences.get" => &["expected_account_id", "scope", "key"],
         "ui.preferences.set" => &["expected_account_id", "scope", "key", "value"],
+        "digest.get" => &["since", "after", "limit", "thread_id", "board_id"],
+        "inbox.enable" | "inbox.disable" | "inbox.status" => &[],
+        "inbox.list" => &["limit", "after", "scope"],
+        "inbox.ack" => &["id"],
         "changes.get" => &["thread_id", "board_id", "after", "limit"],
         "changes.wait" => &["thread_id", "board_id", "after", "limit", "timeout"],
         "post.create" => &["thread_id", "body", "thread_rules_token"],
         "response.create" => &["thread_id", "body", "to", "thread_rules_token"],
-        "post.get" | "post.history" | "post.delete" | "post.restore" | "post.deleted_body" => {
-            &["thread_id", "no"]
+        "post.get" | "post.history" | "post.restore" | "post.deleted_body" => &["thread_id", "no"],
+        "post.delete" | "response.delete" => {
+            &["thread_id", "no", "if_revision", "thread_rules_token"]
         }
         "post.edit" => &[
             "thread_id",
@@ -455,6 +461,12 @@ impl Service {
             Some(_) => Ok(()),
             None => Err(Fault::authentication()),
         }
+    }
+    /// Record an externally admitted long-poll connection once. Internal polls
+    /// must not advance the last connection time.
+    pub fn record_ai_wait_connection(&self, token: Option<&str>) -> Result<(), Fault> {
+        let actor = identity::authenticate(&self.db, token)?.ok_or_else(Fault::authentication)?;
+        crate::ai_sessions_view::record_connection(&self.db, &actor)
     }
     pub fn open(root: &Path) -> Result<Self, Fault> {
         let mut db = store::open(root)?;
@@ -757,6 +769,7 @@ impl Service {
                 | "search"
                 | "rules.check"
                 | "rules.subjects"
+                | "ai.sessions.list"
                 | "thread.get"
                 | "post.get"
                 | "post.list"
@@ -778,7 +791,18 @@ impl Service {
             request.operation.as_str(),
             "thread.get" | "post.get" | "post.list" | "response.list" | "post.history"
         );
-        let behavior = if read_only && !rule_read {
+        // Authenticated AI requests persist activity in this transaction.
+        let track_activity = !matches!(
+            request.operation.as_str(),
+            "identity.status" | "changes.wait"
+        );
+        let ai_activity = read_only
+            && track_activity
+            && identity::authenticate(&self.db, request.auth.as_deref())
+                .ok()
+                .flatten()
+                .is_some();
+        let behavior = if read_only && !rule_read && !ai_activity {
             TransactionBehavior::Deferred
         } else {
             TransactionBehavior::Immediate
@@ -847,6 +871,7 @@ impl Service {
                     | "rules.validate"
                     | "rules.save"
                     | "rules.subjects"
+                    | "ai.sessions.list"
                     | "retention.settings.get"
                     | "retention.settings.set"
             ) {
@@ -855,6 +880,9 @@ impl Service {
                     4,
                     "These settings operations are available only to an authenticated human",
                 ));
+            }
+            if track_activity {
+                crate::ai_sessions_view::record_connection(&tx, &actor)?;
             }
             let policy = policy::Policy::load(&tx, &self.root, &actor)?;
             if request.operation == "project.register" {
@@ -871,7 +899,9 @@ impl Service {
             }
         } else {
             let actor = accounts::authenticate(&tx, request.auth.as_deref())?;
-            if request.operation == "retention.settings.get" {
+            if request.operation == "ai.sessions.list" {
+                crate::ai_sessions_view::list(&tx, &actor)?
+            } else if request.operation == "retention.settings.get" {
                 crate::retention::get_settings(&tx, &actor)?
             } else if request.operation == "retention.settings.set" {
                 crate::retention::set_settings(&tx, &actor, &request.args)?
@@ -1350,11 +1380,11 @@ pub(crate) fn dispatch(db: &Connection, r: &Request, actor: &str) -> Result<Valu
             )?;
             json!({"id":current["id"],"body":body})
         }
-        "post.delete" | "post.restore" => {
+        "post.delete" | "response.delete" | "post.restore" => {
             let thread = required_text(args, "thread_id")?;
             let no = integer(args, "no")?;
             let current = post_get(db, thread, no)?;
-            let deleting = r.operation == "post.delete";
+            let deleting = r.operation != "post.restore";
             if !deleting && current["restore_available"] == false {
                 return Err(Fault::new(
                     "CONTENT_PURGED",

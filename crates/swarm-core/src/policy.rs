@@ -198,6 +198,7 @@ const ACTIONS: &[&str] = &[
     "post.restore",
     "response.create",
     "response.list",
+    "response.delete",
     "project.list",
     "project.get",
     "project.register",

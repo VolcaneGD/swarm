@@ -84,6 +84,12 @@ fn reference_examples_parse_and_cover_every_public_command() {
                     .to_owned(),
                 );
             }
+            Command::Remote(_) => {
+                operations.insert("remote.serve".to_owned());
+            }
+            Command::HealthCheck { .. } => {
+                operations.insert("health.check".to_owned());
+            }
             Command::RuntimeStatus { .. } => {
                 operations.insert("runtime.status".to_owned());
             }

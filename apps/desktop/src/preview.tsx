@@ -429,6 +429,16 @@ mockIPC((command, payload) => {
         throw { code: 'CONNECTION_ERROR', exit_code: 8, message: 'Preview transient read failure' }
       }
       const operation = request.operation as string
+      if (operation === 'ai.sessions.list') {
+        if (settingsMemberSample) throw new Error('Administrator access required')
+        const now = Date.now()
+        return { server_time: new Date(now).toISOString(), items: [{
+          id: 'ai-preview', project_id: 'project-preview', project_name: 'Preview project',
+          model_name: 'Preview AI', declared_model_name: 'Preview AI', display_id: 'preview-ai',
+          expires_at: new Date(now + 12 * 60 * 60 * 1000).toISOString(),
+          last_connected_at: new Date(now - 60 * 1000).toISOString(), session_present: true,
+        }] }
+      }
       if (operation === 'rules.capabilities') return settingsMemberSample ? { global: { read: false, validate: false, save: false, check: false }, projects: [], actions: [] } : { global: { read: true, validate: true, save: true, check: true }, projects: [{ id: 'project-preview', name: 'Preview project', read: true, validate: true, save: true, check: true }], actions: sampleRulesActions }
       if (operation === 'rules.subjects') return { items: args.project_id === 'project-preview' ? [{ id: 'ai-preview', project_id: 'project-preview', model_name: 'Preview AI' }] : [] }
       if (operation === 'rules.get') return previewRulesDocument(args.project_id)

@@ -248,10 +248,18 @@ fn allowed(operation: &str) -> bool {
             | "post.get"
             | "post.create"
             | "post.edit"
+            | "post.delete"
             | "post.history"
             | "response.list"
             | "response.create"
+            | "response.delete"
             | "search"
+            | "digest.get"
+            | "inbox.enable"
+            | "inbox.disable"
+            | "inbox.list"
+            | "inbox.status"
+            | "inbox.ack"
             | "changes.get"
             | "changes.wait"
             | "identity.status"
@@ -396,6 +404,16 @@ fn wait_for_changes(
     let mut response = poll(request.clone());
     if !response.ok {
         return response;
+    }
+    // This is one external request. The repeated polls below are internal.
+    if !is_gui {
+        let recorded = match shared.lock() {
+            Ok(state) => state.0.record_ai_wait_connection(request.auth.as_deref()),
+            Err(_) => Err(connection_error()),
+        };
+        if let Err(error) = recorded {
+            return RpcResponse::from_result(Err(error));
+        }
     }
     let args = if is_gui {
         &request.args["request"]["args"]

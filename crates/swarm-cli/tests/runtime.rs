@@ -137,7 +137,7 @@ fn actual_cli_reads_posts_and_reports_safe_json_errors_via_runtime() {
     );
     let value: Value = serde_json::from_slice(&permission_check.stdout).unwrap();
     assert_eq!(value["data"], json!({"allowed":true,"reason":"allowed"}));
-    let prohibited_check = run(
+    let denied_check = run(
         "markdown",
         "rules",
         "check",
@@ -151,9 +151,9 @@ fn actual_cli_reads_posts_and_reports_safe_json_errors_via_runtime() {
         ],
         "fixture",
     );
-    assert!(prohibited_check.status.success());
-    let markdown = String::from_utf8_lossy(&prohibited_check.stdout);
-    assert!(markdown.contains("operation_prohibited"));
+    assert!(denied_check.status.success());
+    let markdown = String::from_utf8_lossy(&denied_check.stdout);
+    assert!(markdown.contains("not_allowed"));
     assert!(!markdown.contains(thread_id));
     let markdown = run(
         "markdown",

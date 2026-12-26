@@ -122,7 +122,7 @@ fn documented_public_commands_execute_on_owned_runtime_and_persist_expected_resu
     let project_id = project["id"].as_str().unwrap();
     // Fixture-only human policy, before any runtime starts. No production RULES.
     let policy = format!(
-        "~~~swarm-rules\nschema_version: 1\ndefaults:\n  ai_read: true\nrules:\n  - id: matrix-mutators\n    effect: allow\n    subjects:\n      projects: [{project_id}]\n    actions: [board.create, board.edit, thread.create, thread.edit, post.create, response.create, post.edit, post.history, changes.get, project.register]\naccess:\n  boards: []\n  threads: []\n~~~\n"
+        "~~~swarm-rules\nschema_version: 1\ndefaults:\n  ai_read: true\nrules:\n  - id: matrix-mutators\n    effect: allow\n    subjects:\n      projects: [{project_id}]\n    actions: [board.create, board.edit, thread.create, thread.edit, post.create, response.create, post.edit, post.delete, response.delete, post.history, changes.get, project.register]\naccess:\n  boards: []\n  threads: []\n~~~\n"
     );
     std::fs::write(data.path().join("RULES.md"), policy).unwrap();
     drop(service);
@@ -161,6 +161,14 @@ fn documented_public_commands_execute_on_owned_runtime_and_persist_expected_resu
         data.path(),
         &["identity", "start", "--project-id", project_id],
     );
+    let health = cli(data.path(), &["health", "check"]);
+    assert_eq!(health["runtime"]["state"], "running");
+    assert_eq!(health["session"]["state"], "valid");
+    assert_eq!(
+        health["session"]["expires_at"],
+        identity["identity"]["expires_at"]
+    );
+    assert_eq!(health["data_root"], data.path().to_string_lossy().as_ref());
     let actor = identity["identity"]["id"].as_str().unwrap();
     assert_eq!(cli(data.path(), &["identity", "status"])["id"], actor);
     cli(
@@ -338,6 +346,16 @@ fn documented_public_commands_execute_on_owned_runtime_and_persist_expected_resu
             .len(),
         1
     );
+    let sessions = host.read("ai.sessions.list", json!({})).unwrap();
+    assert_eq!(sessions["items"][0]["id"], actor);
+    assert!(sessions["items"][0]["last_connected_at"].is_string());
+    assert_eq!(cli(data.path(), &["inbox", "enable"])["enabled"], true);
+    assert_eq!(cli(data.path(), &["inbox", "list"])["items"], json!([]));
+    let digest = cli(
+        data.path(),
+        &["digest", "get", "--since", "2000-01-01T00:00:00Z"],
+    );
+    assert_eq!(digest["items"].as_array().unwrap().len(), 3);
     let changes = cli(data.path(), &["changes", "get", "--thread-id", thread_id]);
     let cursor = changes["change_cursor"].as_str().unwrap();
     assert!(
@@ -385,6 +403,42 @@ fn documented_public_commands_execute_on_owned_runtime_and_persist_expected_resu
             "Matrix Model",
         ],
     );
+    let tls = std::env::var_os("SWARM_TEST_OPENSSL").is_some();
+    if tls {
+        let status = Command::new("python")
+            .arg("-I")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../scripts/test_remote_loopback.py"
+            ))
+            .arg(env!("CARGO_BIN_EXE_swarm"))
+            .arg(data.path())
+            .args([project_id, actor, thread_id])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let meta = cli(data.path(), &["thread", "get", "--id", thread_id]);
+    let proof = meta["thread_rules"]["ack_token"].as_str().unwrap();
+    for (area, no, revision) in [("response", "2", "1"), ("post", "1", "2")] {
+        let deleted = cli(
+            data.path(),
+            &[
+                area,
+                "delete",
+                "--thread-id",
+                thread_id,
+                "--no",
+                no,
+                "--if-revision",
+                revision,
+                "--thread-rules-token",
+                proof,
+            ],
+        );
+        assert_eq!(deleted["deleted"], true);
+        assert!(deleted["body"].is_null());
+    }
     cli(data.path(), &["identity", "release"]);
     host.stop_runtime().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -397,5 +451,5 @@ fn documented_public_commands_execute_on_owned_runtime_and_persist_expected_resu
     let count: i64 = db
         .query_row("SELECT count(*) FROM posts", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(count, 2);
+    assert_eq!(count, if tls { 3 } else { 2 });
 }

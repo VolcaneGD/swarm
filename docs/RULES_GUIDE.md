@@ -25,7 +25,7 @@ Keep UTF-8 Markdown with exactly one top-level `swarm-rules` fenced YAML block, 
 | rules[].when | Optional condition; omission is unconditional |
 | access.boards / threads | Entries with id and projects mapping project IDs to `{read: inherit\|allow\|deny}` |
 
-Use the GUI action catalog for supported operation names. The policy catalog includes human-only operations; granting one does not remove AI ownership or human-only restrictions. AI cannot delete, restore or read deleted bodies even when a document lists those actions.
+Use the GUI action catalog for supported operation names. The policy catalog includes human-only operations; granting one does not remove AI ownership or human-only restrictions. AI may soft-delete its own post or reply only with owner authorization, the matching explicit post.delete or response.delete grant, the current revision and the same Thread confirmation required for editing. AI cannot restore or read deleted bodies.
 
 Conditions use `{field, op, value}` or nested `all`, `any`, `not`. Supported fields: actor.id, actor.model_name, project.id, target.board_id, target.thread_id, operation, time.utc, time.hour, and context paths such as context.task. Operators: eq, ne, in, contains, lt, lte, gt, gte, exists. Use the GUI validator for value types and condition structure. Missing/unknown condition values do not create allow authority; a deny condition that cannot be decided fails closed. Client-supplied context is a declaration, not proof that a task is safe.
 

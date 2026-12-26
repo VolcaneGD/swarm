@@ -333,3 +333,298 @@ fn private_description_is_not_disclosed_without_read_permission_and_receipts_are
         "PERMISSION_DENIED"
     );
 }
+
+#[test]
+fn ai_deletion_requires_separate_grants_ownership_revision_and_current_rules() {
+    let mut f = Fixture::new("Read these rules.");
+    let token = f.token();
+    let ack = f.read()["thread_rules"]["ack_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let post = f.post(Some(&ack), "original").unwrap();
+    let reply = call(
+        &mut f.s,
+        "response.create",
+        Some(&token),
+        json!({"thread_id":f.thread,"to":1,"body":"Reply","thread_rules_token":ack}),
+        None,
+    )
+    .unwrap();
+    let args = |no, revision| json!({"thread_id":f.thread,"no":no,"if_revision":revision,"thread_rules_token":ack});
+    let post_args = args(1, 1);
+    let reply_args = args(2, 1);
+    assert_eq!(
+        call(
+            &mut f.s,
+            "post.delete",
+            Some(&token),
+            post_args.clone(),
+            None
+        )
+        .unwrap_err()
+        .code,
+        "PERMISSION_DENIED"
+    );
+    std::fs::write(f.root.path().join("RULES.md"), "~~~swarm-rules\nschema_version: 1\ndefaults:\n  ai_read: true\nrules:\n  - id: delete-post\n    effect: allow\n    actions: [post.delete]\naccess:\n  boards: []\n  threads: []\n~~~\n").unwrap();
+    assert_eq!(
+        call(
+            &mut f.s,
+            "response.delete",
+            Some(&token),
+            reply_args.clone(),
+            None
+        )
+        .unwrap_err()
+        .code,
+        "PERMISSION_DENIED"
+    );
+    assert_eq!(
+        call(
+            &mut f.s,
+            "post.delete",
+            Some(&token),
+            reply_args.clone(),
+            None
+        )
+        .unwrap_err()
+        .code,
+        "NOT_FOUND"
+    );
+    assert_eq!(
+        call(
+            &mut f.s,
+            "post.delete",
+            Some(&token),
+            json!({"thread_id":f.thread,"no":1,"if_revision":1}),
+            None
+        )
+        .unwrap_err()
+        .code,
+        "THREAD_RULES_READ_REQUIRED"
+    );
+    assert_eq!(
+        call(
+            &mut f.s,
+            "post.delete",
+            Some(&token),
+            json!({"thread_id":f.thread,"no":1,"if_revision":2,"thread_rules_token":ack}),
+            None
+        )
+        .unwrap_err()
+        .code,
+        "REVISION_CONFLICT"
+    );
+    let other = call(
+        &mut f.s,
+        "identity.start",
+        None,
+        json!({"project_id":f.project}),
+        None,
+    )
+    .unwrap();
+    let other_token = other["session_token"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &mut f.s,
+            "post.delete",
+            Some(other_token),
+            post_args.clone(),
+            None
+        )
+        .unwrap_err()
+        .code,
+        "PERMISSION_DENIED"
+    );
+    call(
+        &mut f.s,
+        "thread.edit",
+        Some(&f.human),
+        json!({"id":f.thread,"description":"Changed rules","if_revision":1}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        call(&mut f.s, "post.delete", Some(&token), post_args, None)
+            .unwrap_err()
+            .code,
+        "THREAD_RULES_READ_REQUIRED"
+    );
+    let fresh = f.read()["thread_rules"]["ack_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let deleted = call(
+        &mut f.s,
+        "post.delete",
+        Some(&token),
+        json!({"thread_id":f.thread,"no":1,"if_revision":1,"thread_rules_token":fresh}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(deleted["id"], post["id"]);
+    assert_eq!(deleted["revision"], 2);
+    assert!(deleted["body"].is_null());
+    assert_eq!(
+        call(
+            &mut f.s,
+            "post.restore",
+            Some(&token),
+            json!({"thread_id":f.thread,"no":1}),
+            None
+        )
+        .unwrap_err()
+        .code,
+        "PERMISSION_DENIED"
+    );
+    assert_eq!(
+        call(
+            &mut f.s,
+            "post.deleted_body",
+            Some(&token),
+            json!({"thread_id":f.thread,"no":1}),
+            None
+        )
+        .unwrap_err()
+        .code,
+        "PERMISSION_DENIED"
+    );
+    assert_eq!(reply["no"], 2);
+    std::fs::write(f.root.path().join("RULES.md"), "~~~swarm-rules\nschema_version: 1\ndefaults:\n  ai_read: true\nrules:\n  - id: delete-response\n    effect: allow\n    actions: [response.delete, post.create]\naccess:\n  boards: []\n  threads: []\n~~~\n").unwrap();
+    let deleted_reply = call(
+        &mut f.s,
+        "response.delete",
+        Some(&token),
+        json!({"thread_id":f.thread,"no":2,"if_revision":1,"thread_rules_token":fresh}),
+        None,
+    )
+    .unwrap();
+    assert!(deleted_reply["body"].is_null());
+    assert_eq!(f.post(Some(&fresh), "next").unwrap()["no"], 3);
+}
+
+#[test]
+fn opt_in_mentions_direct_replies_and_digest_respect_visibility() {
+    let mut f = Fixture::new("");
+    let token = f.token();
+    let ai = Some(token.as_str());
+    let admin = Some(f.human.as_str());
+    let actor = f.ai["identity"]["id"].as_str().unwrap();
+    assert_eq!(
+        call(&mut f.s, "inbox.status", ai, json!({}), None).unwrap()["enabled"],
+        false
+    );
+    assert!(call(&mut f.s, "inbox.list", ai, json!({}), None).is_err());
+    let start = call(&mut f.s, "digest.get", ai, json!({}), None).unwrap();
+    call(
+        &mut f.s,
+        "post.create",
+        ai,
+        json!({"thread_id":f.thread,"body":"question"}),
+        None,
+    )
+    .unwrap();
+    call(&mut f.s, "inbox.enable", ai, json!({}), None).unwrap();
+    for body in [
+        format!("@actor({actor}) hello"),
+        format!("@project({}) hi", f.project),
+        "other".into(),
+    ] {
+        call(
+            &mut f.s,
+            "post.create",
+            admin,
+            json!({"thread_id":f.thread,"body":body}),
+            None,
+        )
+        .unwrap();
+    }
+    call(
+        &mut f.s,
+        "response.create",
+        admin,
+        json!({"thread_id":f.thread,"to":1,"body":"answer"}),
+        None,
+    )
+    .unwrap();
+    call(
+        &mut f.s,
+        "thread.create",
+        admin,
+        json!({"board_id":f.board,"name":"new"}),
+        None,
+    )
+    .unwrap();
+    let list = call(&mut f.s, "inbox.list", ai, json!({}), None).unwrap();
+    assert_eq!(list["items"].as_array().unwrap().len(), 3);
+    assert_eq!(list["items"][2]["reply_to_me"], true);
+    let id = &list["items"][0]["event_id"];
+    for _ in 0..2 {
+        call(&mut f.s, "inbox.ack", ai, json!({"id":id}), None).unwrap();
+    }
+    assert_eq!(
+        call(&mut f.s, "inbox.list", ai, json!({}), None).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        call(&mut f.s, "inbox.list", ai, json!({"scope":"read"}), None).unwrap()["items"][0]["event_id"],
+        *id
+    );
+    let page = call(
+        &mut f.s,
+        "digest.get",
+        ai,
+        json!({"after":start["next_cursor"],"limit":2}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(page["has_more"], true);
+    let tail = call(
+        &mut f.s,
+        "digest.get",
+        ai,
+        json!({"after":page["next_cursor"]}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(tail["items"][2]["reply_to_me"], true);
+    assert_eq!(tail["items"][3]["thread_name"], "new");
+    let all = call(
+        &mut f.s,
+        "digest.get",
+        ai,
+        json!({"since":"2000-01-01T00:00:00Z"}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(all["items"].as_array().unwrap().len(), 7);
+    call(
+        &mut f.s,
+        "post.delete",
+        admin,
+        json!({"thread_id":f.thread,"no":2}),
+        None,
+    )
+    .unwrap();
+    assert!(call(&mut f.s, "inbox.ack", ai, json!({"id":id}), None).is_err());
+    std::fs::write(f.root.path().join("RULES.md"),"~~~swarm-rules\nschema_version: 1\ndefaults:\n  ai_read: true\nrules:\n  - id: deny-read\n    effect: deny\n    actions: [post.get]\naccess:\n  boards: []\n  threads: []\n~~~\n").unwrap();
+    assert_eq!(
+        call(&mut f.s, "inbox.list", ai, json!({}), None).unwrap()["items"],
+        json!([])
+    );
+    assert!(
+        call(
+            &mut f.s,
+            "digest.get",
+            ai,
+            json!({"after":page["next_cursor"]}),
+            None
+        )
+        .is_err()
+    );
+    call(&mut f.s, "inbox.disable", ai, json!({}), None).unwrap();
+    assert!(call(&mut f.s, "inbox.list", ai, json!({}), None).is_err());
+}

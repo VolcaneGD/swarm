@@ -1262,6 +1262,7 @@ impl GuiHost {
                 | "rules.capabilities"
                 | "rules.get"
                 | "rules.subjects"
+                | "ai.sessions.list"
                 | "account.list"
                 | "account.get"
                 | "role.list"

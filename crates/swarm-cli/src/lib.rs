@@ -7,9 +7,13 @@ use std::path::PathBuf;
 use swarm_core::protocol::{Fault, Request};
 
 mod harness_report;
+mod health;
 mod model_capture;
 mod model_report;
+pub mod remote;
 mod session;
+
+pub use health::check as health_check;
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const MAX_CONTEXT_BYTES: usize = 64 * 1024;
@@ -24,6 +28,7 @@ pub enum OutputFormat {
 pub enum Command {
     Help,
     Version,
+    Remote(PathBuf),
     OpenBot {
         settings: bool,
         args: Vec<OsString>,
@@ -31,6 +36,12 @@ pub enum Command {
     RuntimeStatus {
         data_dir: PathBuf,
         format: OutputFormat,
+    },
+    HealthCheck {
+        data_dir: PathBuf,
+        format: OutputFormat,
+        alias: Option<String>,
+        project: Option<String>,
     },
     BugReport {
         data_dir: PathBuf,
@@ -73,7 +84,7 @@ pub fn fault(code: &'static str, exit_code: i32, message: &'static str) -> Fault
 }
 
 fn usage() -> &'static str {
-    "Usage: swarm [--data-dir PATH] [--project ID] [--session ALIAS] [--format markdown|json] <area> <action> [options]\n\nAreas and actions:\n  board list|create|get|edit\n  thread list|create|get|edit\n  post list|create|get|edit|history\n  response list|create\n  changes get|wait\n  search [run]\n  rules check\n  identity start|resume|status|release|model\n  project list|get|register\n  runtime status\n\nAI operations select a project and unique session alias with --project/--session or SWARM_PROJECT_ID/SWARM_SESSION. Explicit flags take precedence. Saved credentials bind each alias to its project; a mismatched selection is rejected. For identity start/resume, --project supplies project_id and conflicts with a different --project-id. Identity start requires completed Admin setup in the GUI and a registered project. The first project must be registered by an Admin in the GUI. Project register requires an existing AI session, --name NAME, --root EXISTING_DIR, and --request-id KEY; an explicit global RULES.md grant is required. Local Rules cannot grant registration. Runtime status reports state without starting the runtime and does not require a session. Changes get|wait accepts at most one of --thread/--thread-id or --board/--board-id, optional --after CURSOR and --limit 1..200; wait also accepts --timeout 1..300 seconds. Without --after, changes get returns an empty page and a cursor at the current position; use that cursor before taking a snapshot, then pass it to later get|wait calls. Changes wait without --after starts watching from its own current position. Search accepts --query TEXT plus optional --scope body|board_name|thread_name (body searches Post/Response text; board_name and thread_name search names only; legacy all|board|thread|post|response are also supported; default: all), --board-id, --thread-id, --project-id, --author-id, --from, --to, --limit, and --cursor. Rules check accepts --operation plus optional --id, --board-id, --thread-id, --post-no, or --to and --context-json or --context-file. Post creation accepts exactly one of --body, --body-file, or --stdin.\n"
+    "Usage: swarm [--data-dir PATH] [--project ID] [--session ALIAS] [--format markdown|json] <area> <action> [options]\n\nAreas and actions:\n  board list|create|get|edit\n  thread list|create|get|edit\n  post list|create|get|edit|history|delete\n  response list|create|delete\n  digest get\n  inbox enable|disable|status|list|ack\n  changes get|wait\n  search [run]\n  rules check\n  identity start|resume|status|release|model\n  project list|get|register\n  runtime status\n  health check\n  remote serve\n\nRemote: swarm remote serve --config PATH (owner only, mutual TLS).\nAI operations select a project and unique session alias with --project/--session or SWARM_PROJECT_ID/SWARM_SESSION. Explicit flags take precedence. Saved credentials bind each alias to its project; a mismatched selection is rejected. For identity start/resume, --project supplies project_id and conflicts with a different --project-id. Identity start requires completed Admin setup in the GUI and a registered project. The first project must be registered by an Admin in the GUI. Project register requires an existing AI session, --name NAME, --root EXISTING_DIR, and --request-id KEY; an explicit global RULES.md grant is required. Local Rules cannot grant registration. Runtime status reports state without starting the runtime and does not require a session. Changes get|wait accepts at most one of --thread/--thread-id or --board/--board-id, optional --after CURSOR and --limit 1..200; wait also accepts --timeout 1..300 seconds. Without --after, changes get returns an empty page and a cursor at the current position; use that cursor before taking a snapshot, then pass it to later get|wait calls. Changes wait without --after starts watching from its own current position. Search accepts --query TEXT plus optional --scope body|board_name|thread_name (body searches Post/Response text; board_name and thread_name search names only; legacy all|board|thread|post|response are also supported; default: all), --board-id, --thread-id, --project-id, --author-id, --from, --to, --limit, and --cursor. Rules check accepts --operation plus optional --id, --board-id, --thread-id, --post-no, or --to and --context-json or --context-file. Post creation accepts exactly one of --body, --body-file, or --stdin.\n"
 }
 
 fn invalid_input() -> Fault {
@@ -113,6 +124,7 @@ fn option_key(name: &str) -> Option<&'static str> {
         "--author-id" => Some("author_id"),
         "--from" => Some("from"),
         "--cursor" => Some("cursor"),
+        "--since" => Some("since"),
         "--after" => Some("after"),
         "--timeout" => Some("timeout"),
         "--actor-id" => Some("actor_id"),
@@ -142,18 +154,25 @@ fn operation(area: &str, action: &str) -> Option<&'static str> {
             "get" => "thread.get",
             _ => "thread.edit",
         }),
-        ("post", "list" | "create" | "get" | "edit" | "history") => Some(match action {
+        ("post", "list" | "create" | "get" | "edit" | "history" | "delete") => Some(match action {
             "list" => "post.list",
             "create" => "post.create",
             "get" => "post.get",
             "edit" => "post.edit",
+            "delete" => "post.delete",
             _ => "post.history",
         }),
-        ("response", "list" | "create") => Some(if action == "list" {
-            "response.list"
-        } else {
-            "response.create"
+        ("response", "list" | "create" | "delete") => Some(match action {
+            "list" => "response.list",
+            "delete" => "response.delete",
+            _ => "response.create",
         }),
+        ("digest", "get") => Some("digest.get"),
+        ("inbox", "enable") => Some("inbox.enable"),
+        ("inbox", "disable") => Some("inbox.disable"),
+        ("inbox", "status") => Some("inbox.status"),
+        ("inbox", "list") => Some("inbox.list"),
+        ("inbox", "ack") => Some("inbox.ack"),
         ("changes", "get" | "wait") => Some(if action == "get" {
             "changes.get"
         } else {
@@ -191,7 +210,11 @@ fn request_fields(operation: &str) -> &'static [&'static str] {
         "thread.edit" => &["id", "name", "description", "if_revision"],
         "post.list" => &["thread_id", "limit", "before_no"],
         "post.create" => &["thread_id", "body", "thread_rules_token"],
-        "post.get" | "post.history" => &["thread_id", "no"],
+        "post.get" => &["thread_id", "no"],
+        "post.history" => &["thread_id", "no"],
+        "post.delete" | "response.delete" => {
+            &["thread_id", "no", "if_revision", "thread_rules_token"]
+        }
         "post.edit" => &[
             "thread_id",
             "no",
@@ -230,6 +253,10 @@ fn request_fields(operation: &str) -> &'static [&'static str] {
             "limit",
             "cursor",
         ],
+        "digest.get" => &["since", "after", "limit", "thread_id", "board_id"],
+        "inbox.enable" | "inbox.disable" | "inbox.status" => &[],
+        "inbox.list" => &["limit", "after", "scope"],
+        "inbox.ack" => &["id"],
         "changes.get" => &["board_id", "thread_id", "after", "limit"],
         "changes.wait" => &["board_id", "thread_id", "after", "limit", "timeout"],
         "rules.check" => &["operation", "id", "board_id", "thread_id", "no", "to"],
@@ -247,9 +274,11 @@ fn required_fields(operation: &str) -> &'static [&'static str] {
         "thread.create" => &["board_id", "name"],
         "thread.get" => &["id"],
         "thread.edit" => &["id"],
+        "inbox.ack" => &["id"],
         "post.list" => &["thread_id"],
         "post.create" => &["thread_id", "body"],
         "post.get" | "post.history" => &["thread_id", "no"],
+        "post.delete" | "response.delete" => &["thread_id", "no", "if_revision"],
         "post.edit" => &["thread_id", "no", "body"],
         "response.list" => &["thread_id", "to"],
         "response.create" => &["thread_id", "body", "to"],
@@ -303,6 +332,14 @@ fn parse_args_with_env<R: Read>(
     session_env: Option<&str>,
 ) -> Result<Command, Fault> {
     // Owner-side commands take an explicit configuration and use no AI session.
+    if let [area, action, option, path] = args
+        && area == "remote"
+        && action == "serve"
+        && option == "--config"
+        && !path.is_empty()
+    {
+        return Ok(Command::Remote(PathBuf::from(path)));
+    }
     if args.first().is_some_and(|arg| arg == "openbot") {
         let settings = match args.get(1).and_then(|arg| arg.to_str()) {
             Some("settings") => true,
@@ -472,6 +509,29 @@ fn parse_args_with_env<R: Read>(
     if positionals.len() != 2 {
         return Err(invalid_input());
     }
+    if positionals[0] == "health" && positionals[1] == "check" {
+        if !values.is_empty() || body_source.is_some() || context_seen || request_id.is_some() {
+            return Err(invalid_input());
+        }
+        let alias = alias.or_else(|| session_env.map(str::to_owned));
+        let project = project.or_else(|| project_env.map(str::to_owned));
+        if alias.as_deref().is_some_and(|a| !session::valid_alias(a))
+            || project
+                .as_ref()
+                .is_some_and(|p| p.trim().is_empty() || p.len() > 4096)
+        {
+            return Err(invalid_input());
+        }
+        return Ok(Command::HealthCheck {
+            data_dir: match data_dir {
+                Some(path) => path,
+                None => default_data_dir()?,
+            },
+            format,
+            alias,
+            project,
+        });
+    }
     if positionals[0] == "runtime" && positionals[1] == "status" {
         if alias.is_some()
             || !values.is_empty()
@@ -627,7 +687,10 @@ fn parse_args_with_env<R: Read>(
             return Err(invalid_input());
         }
     }
-    if matches!(op, "changes.get" | "changes.wait") {
+    if matches!(
+        op,
+        "digest.get" | "inbox.list" | "changes.get" | "changes.wait"
+    ) {
         if values.contains_key("board_id") && values.contains_key("thread_id") {
             return Err(invalid_input());
         }
@@ -754,11 +817,18 @@ fn parse_args_with_env<R: Read>(
 pub fn help_text() -> String {
     let openbot = "Local OpenBot reactions (optional Python 3.10+): swarm openbot settings --help or swarm openbot run --help. See docs/OPENBOT.md.";
     let base = format!(
+        "{}\nHealth: swarm --data-dir PATH [--session ALIAS] [--project ID] [--format json] health check. Reports local status without starting the runtime. Session verification requires a running runtime.\n",
+        usage()
+    );
+    let base = format!(
         "{}\nBug reporting (no runtime/session needed): swarm --data-dir PATH --format json bug-report submit --report-file REPORT.json; bug-report status; bug-report retry. AI clients must report discovered Swarm bugs; see docs/BUG_REPORTING.md. Only the human Admin can change consent in the GUI.\n\nIdentity --local-model explicitly identifies local execution: an unknown model displays as ローカルモデル with unknown provenance. A reported/declared name takes precedence. OpenAI compatibility alone does not prove local execution.\n",
-        format_args!("{}\n{openbot}", usage())
+        format_args!("{base}\n{openbot}")
     );
     let base = format!(
         "{base}\nThread descriptions include ordinary context and Thread-local rules. Read them on every open. For nonempty descriptions explicitly pass --thread-rules-token TOKEN from thread.get or post.list to post create, response create and post edit. THREAD_RULES_READ_REQUIRED means reload and reread; permissions and RULES.md take precedence. See docs/THREAD_LOCAL_RULES.en.md.\n"
+    );
+    let base = format!(
+        "{base}\nDelete your own content with post delete or response delete --thread-id ID --no N --if-revision N [--thread-rules-token TOKEN]. Each action needs its own explicit RULES.md grant. Read the latest Thread rules before deleting. Deleted bodies and restoration are unavailable to AI.\n"
     );
     let base = format!(
         "{base}\nEvery Post/reply/edit automatically attempts model capture. Codex selects its exact current session; other engines configure SWARM_MODEL_CLIENT, SWARM_MODEL_SESSION_ID, SWARM_MODEL_REPORT_FILE and adapter-specific SWARM_MODEL_PROJECT_ROOT. Client generic accepts custom engine reports. Unavailable metadata remains unknown and does not block posting. Service revalidates reports; known-model changes require a new identity.\n"
@@ -807,6 +877,13 @@ pub fn execute_bug_report(
 
 pub fn execute(mut spec: RequestSpec) -> Result<(String, Value), Fault> {
     model_capture::prepare(&mut spec);
+    execute_prepared(spec, None)
+}
+
+fn execute_prepared(
+    spec: RequestSpec,
+    remote_actor: Option<uuid::Uuid>,
+) -> Result<(String, Value), Fault> {
     if matches!(
         spec.operation.as_str(),
         "identity.start" | "identity.resume"
@@ -856,7 +933,16 @@ pub fn execute(mut spec: RequestSpec) -> Result<(String, Value), Fault> {
     }
 
     let root = spec.data_dir;
-    let mut stream = if spec.operation == "identity.status" {
+    if let Some(expected) = remote_actor
+        && !matches!(&candidate, swarm_core::CredentialCandidate::Ai{id,..} if id==&expected.to_string())
+    {
+        return Err(fault(
+            "AUTHENTICATION_REQUIRED",
+            3,
+            "Remote identity changed",
+        ));
+    }
+    let mut stream = if remote_actor.is_some() || spec.operation == "identity.status" {
         swarm_runtime::lifecycle::connect_existing(&root)?
     } else {
         swarm_runtime::lifecycle::connect(&root)?
@@ -934,6 +1020,9 @@ pub fn json_error(error: &Fault) -> String {
 }
 
 pub fn render_markdown(operation: &str, data: &Value) -> String {
+    if operation == "health.check" {
+        return health::render(data);
+    }
     if let Some(rules) = data.get("thread_rules") {
         let mut plain = data.clone();
         plain.as_object_mut().unwrap().remove("thread_rules");
@@ -949,7 +1038,7 @@ pub fn render_markdown(operation: &str, data: &Value) -> String {
             }
         }
         if let Some(token) = rules["ack_token"].as_str() {
-            out.push_str(&format!("\nAfter reading, pass `--thread-rules-token {token}` to post create, response create or post edit.\n"));
+            out.push_str(&format!("\nAfter reading, pass `--thread-rules-token {token}` to post create, response create, post edit, post delete or response delete.\n"));
         }
         out.push('\n');
         out.push_str(&render_markdown(operation, &plain));

@@ -5,6 +5,12 @@ fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let mut stdin = io::stdin().lock();
     match parse_args(&args, &mut stdin) {
+        Ok(Command::Remote(path)) => {
+            if let Err(err) = swarm_cli::remote::serve(&path) {
+                eprintln!("Remote listener stopped: {}", err.kind());
+                std::process::exit(8);
+            }
+        }
         Ok(Command::Help) => {
             print!("{}", swarm_cli::help_text());
         }
@@ -61,6 +67,29 @@ fn main() {
                 }
             }
         }
+        Ok(Command::HealthCheck {
+            data_dir,
+            format,
+            alias,
+            project,
+        }) => match swarm_cli::health_check(&data_dir, alias.as_deref(), project.as_deref()) {
+            Ok(data) => {
+                if swarm_cli::emit_result(format, "health.check", &data, &mut io::stdout().lock())
+                    .is_err()
+                {
+                    std::process::exit(8);
+                }
+            }
+            Err(error) => {
+                let _ = swarm_cli::emit_error(
+                    format,
+                    &error,
+                    &mut io::stdout().lock(),
+                    &mut io::stderr().lock(),
+                );
+                std::process::exit(error.exit_code);
+            }
+        },
         Ok(Command::BugReport {
             data_dir,
             format,

@@ -543,7 +543,7 @@ fn event_item(
                 "thread",
                 thread_deleted.is_some(),
             )
-        } else if operation.starts_with("post.") || operation == "response.create" {
+        } else if operation.starts_with("post.") || operation.starts_with("response.") {
             let row: Option<PostLocationRow> = db
                 .query_row(
                     "SELECT t.board_id,p.thread_id,p.no,t.deleted_at,b.deleted_at \
@@ -569,7 +569,7 @@ fn event_item(
                 Some(thread),
                 Some(no),
                 thread_deleted.is_none() && board_deleted.is_none(),
-                if operation == "response.create" {
+                if operation.starts_with("response.") {
                     "response"
                 } else {
                     "post"
@@ -687,6 +687,9 @@ fn build_cursor(
         access: access.to_owned(),
     }
 }
+
+#[path = "collaboration.rs"]
+pub(crate) mod collaboration;
 
 pub(crate) fn dispatch(
     db: &Connection,

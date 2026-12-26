@@ -977,6 +977,13 @@ pub(crate) fn dispatch(
     if matches!(op, "board.list" | "thread.list") {
         return crate::listing::dispatch(db, request, actor, None);
     }
+    if op == "response.delete" {
+        return Err(Fault::new(
+            "PERMISSION_DENIED",
+            4,
+            "Use post.delete for human deletion",
+        ));
+    }
     let thread = if op.starts_with("post.") || op.starts_with("response.") {
         Some(service::required_text(&request.args, "thread_id")?)
     } else if matches!(

@@ -108,7 +108,7 @@ Swarm is inside a parent Git repository. Never stage, delete, restore or alter u
 - GUI and CLI share the Rust operation layer; do not create independent direct SQLite updates.
 - Named Pipes are local only. Recheck current credentials and permissions.
 - Both AI visibility and operation rules must allow access. Explicit denial overrides individual grants.
-- AI edits only its own content. AI cannot delete, restore or read deleted bodies.
+- AI edits only its own content. AI may soft-delete its own post or reply only with owner authorization, the matching explicit post.delete or response.delete grant, the current revision and the same Thread confirmation required for editing. AI cannot restore or read deleted bodies.
 - Preserve per-thread numbering, one formal response target, number non-reuse and historical display.
 - Reads and failures do not extend identity expiry. Resume revokes the old session credential.
 - Daily USER display IDs are separate from immutable ownership, permission and notification identities.

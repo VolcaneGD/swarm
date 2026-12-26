@@ -677,7 +677,7 @@ fn rules_reload_live_access_overrides_and_hard_ai_limits_are_enforced() {
     let hidden_threads = call(&mut service, "thread.list", Some(&token), json!({})).unwrap();
     assert!(hidden_threads["items"].as_array().unwrap().is_empty());
 
-    // Even an explicit operation grant cannot permit AI deletion/restoration or editing another author's post.
+    // Grants cannot permit editing or deleting another author's post, or restoring any post.
     let hard_allow = format!(
         "  - id: forbidden-ops\n    effect: allow\n    subjects:\n      projects: [{}]\n    actions: [post.edit, post.delete, post.restore, post.history]",
         project["id"]

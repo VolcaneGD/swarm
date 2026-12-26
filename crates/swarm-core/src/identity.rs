@@ -262,6 +262,7 @@ pub(crate) fn authenticate(db: &Connection, auth: Option<&str>) -> Result<Option
     }
 }
 fn grant(db: &Connection, id: &str) -> Result<Value, Fault> {
+    crate::ai_sessions_view::record_connection(db, id)?;
     let session_token = secret();
     let resume_secret = secret();
     let session_id = Uuid::new_v4().to_string();

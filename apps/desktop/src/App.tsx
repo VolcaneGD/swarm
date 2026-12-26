@@ -13,6 +13,7 @@ import Workspace from './Workspace'
 import { useStartupUpdate, useUpdateNotes } from './updates'
 import UpdateSettings from './UpdateSettings'
 import BugReportsPanel from './BugReportsPanel'
+import { AiSessionExpiryNotice, AiSessionsPanel, useAiSessions } from './AiSessionsPanel'
 import RulesEditor from './RulesEditor'
 import NotificationSettingsPanel from './NotificationSettingsPanel'
 import BackupSettingsPanel from './BackupSettingsPanel'
@@ -288,6 +289,7 @@ export default function App() {
   const runtimeStatusGeneration = useRef(0)
   const startupStatusGeneration = useRef(0)
   const currentAccountId = view === 'ready' && snapshot?.account && !snapshot.pendingIssue ? snapshot.account.id : null
+  const aiSessions = useAiSessions(currentAccountId && snapshot?.account?.is_admin ? currentAccountId : undefined)
   const display = useDisplaySettings(currentAccountId)
   const { language, theme } = display.settings
   const nativeTheme = useNativeWindowTheme(theme, display.ready)
@@ -734,6 +736,11 @@ export default function App() {
       {restoreOutcome && <p role={restoreOutcome === 'uncertain' ? 'alert' : 'status'} className="restore-outcome">{restoreOutcome === 'applied' ? language === 'ja' ? '復元を適用しました。ユーザーは再ログインし、AIは新しい資格を取得してください。' : 'Restore applied. Sign in again. AI must obtain new credentials.' : restoreOutcome === 'rolled_back' ? language === 'ja' ? '復元前の状態へ巻き戻しました。再ログインしてください。' : 'Rolled back to the state before restoration. Sign in again.' : language === 'ja' ? '復元結果が不確定です。自動再送せず、再ログイン後に復元準備の状態を確認してください。復旧要求が出た場合はruntimeを再起動してください。' : 'Restore result is uncertain. Sign in again and check restore preparation without automatically resending. Restart the runtime if recovery is required.'}</p>}
 
       <div className={`content-wrap${view === 'ready' && snapshot?.account && !snapshot.pendingIssue ? ' has-workspace' : ''}`} id="home">
+        {currentAccountId && snapshot?.account?.is_admin && <AiSessionExpiryNotice data={aiSessions.data} now={aiSessions.now} language={language} onOpen={button => {
+          openSettings(button)
+          setSettingsTab('projects')
+          requestAnimationFrame(() => document.getElementById('ai-sessions-title')?.scrollIntoView({ block: 'start' }))
+        }} />}
         <section className="welcome-block" aria-labelledby="welcome-title">
           <p className="eyebrow">{t.eyebrow}</p>
           <h1 id="welcome-title">{t.tagline}</h1>
@@ -911,7 +918,10 @@ export default function App() {
           <GoogleRecoverySettings key={`google:${snapshot.account.id}`} language={language} account={snapshot.account} busy={busy || accountManagementBusy} beginOperation={beginAccountAccessOperation} endOperation={endAccountAccessOperation} onAccountChanged={applySnapshot} onUncertain={failClosedAccountState} />
           </section>
           {snapshot.account.is_admin && <section className="settings-panel" role="tabpanel" id="settings-panel-projects" aria-labelledby="settings-tab-projects" hidden={settingsTab !== 'projects'}>
-            {settingsTab === 'projects' && <ProjectSettingsPanel key={snapshot.account.id} accountId={snapshot.account.id} language={language} disabled={busy || runtimeStatus?.state !== 'running'} beginOperation={beginAccountAccessOperation} endOperation={endAccountAccessOperation} />}
+            {settingsTab === 'projects' && <>
+              <ProjectSettingsPanel key={snapshot.account.id} accountId={snapshot.account.id} language={language} disabled={busy || runtimeStatus?.state !== 'running'} beginOperation={beginAccountAccessOperation} endOperation={endAccountAccessOperation} />
+              <AiSessionsPanel {...aiSessions} language={language} />
+            </>}
           </section>}
           <section className="settings-panel" role="tabpanel" id="settings-panel-permissions" aria-labelledby="settings-tab-permissions" hidden={settingsTab !== 'permissions'}>
           <RulesAiGuide language={language} />

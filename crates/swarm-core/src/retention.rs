@@ -290,6 +290,10 @@ pub(crate) fn purge_expired(db: &Connection, now: &str) -> Result<Value, Fault> 
     let purged_at = now.to_rfc3339_opts(SecondsFormat::Millis, true);
     let mut purged_posts = 0usize;
     for post_id in &purge_post_ids {
+        db.execute(
+            "DELETE FROM app_metadata WHERE key=?1",
+            [format!("post-images-v1:{post_id}")],
+        )?;
         purged_posts += db.execute(
             "UPDATE posts SET body='',body_purged_at=?1 \
              WHERE id=?2 AND body_purged_at IS NULL",
@@ -370,11 +374,16 @@ fn purge_expired_orphan_identities(
     for (id, display_id) in &candidates {
         db.execute("DELETE FROM ai_sessions WHERE actor_id=?1", [id])?;
         db.execute(
-            "DELETE FROM app_metadata WHERE key IN (?1,?2,?3)",
+            "DELETE FROM app_metadata WHERE key=?1 OR key GLOB ?2",
+            params![format!("inbox.v1:{id}"), format!("inbox-read.v1:{id}:*")],
+        )?;
+        db.execute(
+            "DELETE FROM app_metadata WHERE key IN (?1,?2,?3,?4)",
             [
                 format!("identity-harness-v1:{id}"),
                 format!("declared-model-v1:{id}"),
                 format!("last-model-v1:{id}"),
+                format!("ai-last-connection-v1:{id}"),
             ],
         )?;
         db.execute("DELETE FROM ai_identities WHERE id=?1", [id])?;

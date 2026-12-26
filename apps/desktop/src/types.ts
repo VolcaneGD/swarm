@@ -63,6 +63,11 @@ export type RulesManageOperation = keyof RulesManagementArgs
 export type RulesManageResult<T extends RulesManageOperation> = T extends 'rules.validate' ? RulesValidation : T extends 'rules.recovery.inspect' ? RulesRecoverySnapshot : RulesDocument
 
 export type RulesSubject = { id: string; project_id: string; model_name: string }
+export type AiSession = {
+  id: string; project_id: string; project_name: string; model_name: string; display_id: string
+  expires_at: string; session_present: boolean; last_connected_at: string | null; declared_model_name: string | null
+}
+export type AiSessions = { items: AiSession[]; server_time: string }
 export type RulesCheckResult = { allowed: boolean; reason: string }
 export type RulesCheckTarget = { id?: string; board_id?: string; thread_id?: string; no?: number; to?: number }
 export type RulesCheckArgs = { project_id: string; actor_id: string; operation: string; target?: RulesCheckTarget }
@@ -197,10 +202,11 @@ export type DisplaySettings = { language: 'en' | 'ja'; theme: 'light' | 'dark' }
 export type ThreadSubscriptions = { items: { id: string }[] }
 export type ConversationUnread = { items: { thread_id: string; unread_count: number }[]; total: number }
 
-export type ReadOperation = 'board.list' | 'thread.list' | 'thread.get' | 'post.list' | 'post.page' | 'post.get' | 'post.history' | 'response.list' | 'conversation.capabilities' | 'conversation.deleted' | 'conversation.pins' | 'conversation.activity' | 'conversation.subscriptions' | 'conversation.unread' | 'notification.settings.get' | 'management.capabilities' | 'account.list' | 'account.get' | 'authorization.capabilities' | 'role.list' | 'permission.list' | 'search' | 'rules.capabilities' | 'rules.get' | 'rules.subjects'
+export type ReadOperation = 'board.list' | 'thread.list' | 'thread.get' | 'post.list' | 'post.page' | 'post.get' | 'post.history' | 'response.list' | 'conversation.capabilities' | 'conversation.deleted' | 'conversation.pins' | 'conversation.activity' | 'conversation.subscriptions' | 'conversation.unread' | 'notification.settings.get' | 'management.capabilities' | 'account.list' | 'account.get' | 'authorization.capabilities' | 'role.list' | 'permission.list' | 'search' | 'rules.capabilities' | 'rules.get' | 'rules.subjects' | 'ai.sessions.list'
 
 export type ReadResult<T extends ReadOperation> =
-  T extends 'conversation.capabilities' ? ConversationCapabilities
+  T extends 'ai.sessions.list' ? AiSessions
+    : T extends 'conversation.capabilities' ? ConversationCapabilities
     : T extends 'conversation.subscriptions' ? ThreadSubscriptions
     : T extends 'conversation.unread' ? ConversationUnread
     : T extends 'notification.settings.get' ? NotificationSettings

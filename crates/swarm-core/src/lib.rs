@@ -1,5 +1,6 @@
 mod accounts;
 mod ai;
+mod ai_sessions_view;
 mod backup;
 mod backup_archive;
 mod backup_manual;

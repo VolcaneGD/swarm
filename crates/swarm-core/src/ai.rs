@@ -91,7 +91,6 @@ fn prohibited(operation: &str) -> bool {
             | "board.restore"
             | "thread.delete"
             | "thread.restore"
-            | "post.delete"
             | "post.restore"
             | "post.deleted_body"
             | "project.register"
@@ -218,6 +217,13 @@ fn preflight(
     if !policy.can(request, target) {
         return Ok(Preflight::NotAllowed);
     }
+    if matches!(op, "post.delete" | "response.delete") {
+        let mut read = request.clone();
+        read.operation = "post.get".into();
+        if !policy.can(&read, target) {
+            return Ok(Preflight::NotAllowed);
+        }
+    }
 
     match op {
         "board.get" | "board.edit" => {
@@ -245,7 +251,7 @@ fn preflight(
                 return Ok(Preflight::OwnerOnly);
             }
         }
-        "post.edit" | "post.history" => {
+        "post.edit" | "post.history" | "post.delete" | "response.delete" => {
             let item = match service::post_get(
                 db,
                 thread.ok_or_else(Fault::internal)?,
@@ -260,6 +266,15 @@ fn preflight(
             }
             if op == "post.edit" && item["author"]["id"] != actor {
                 return Ok(Preflight::OwnerOnly);
+            }
+            if matches!(op, "post.delete" | "response.delete") {
+                let is_response = !item["reply_to"].is_null();
+                if item["deleted"] == true || is_response != (op == "response.delete") {
+                    return Ok(Preflight::TargetUnavailable);
+                }
+                if item["author"]["id"] != actor {
+                    return Ok(Preflight::OwnerOnly);
+                }
             }
         }
         "post.get" => {
@@ -340,12 +355,14 @@ fn diagnostic_target(value: Option<&Value>, operation: &str) -> Result<Value, Fa
         "board.get" | "board.edit" | "thread.get" | "thread.edit" | "project.get" => &["id"],
         "thread.list" | "thread.create" => &["board_id"],
         "post.list" | "post.create" => &["thread_id"],
-        "post.get" | "post.edit" | "post.history" => &["thread_id", "no"],
+        "post.get" | "post.edit" | "post.history" | "post.delete" | "response.delete" => {
+            &["thread_id", "no"]
+        }
         "response.list" => &["thread_id", "to"],
         "response.create" => &["thread_id", "to"],
         "changes.get" | "changes.wait" => &["board_id", "thread_id"],
         "board.delete" | "board.restore" | "thread.delete" | "thread.restore" => &["id"],
-        "post.delete" | "post.restore" | "post.deleted_body" => &["thread_id", "no"],
+        "post.restore" | "post.deleted_body" => &["thread_id", "no"],
         "rules.check" | "rules.validate" | "project.register" | "project.alias"
         | "project.root" => &[],
         "search" => &["board_id", "thread_id"],
@@ -358,8 +375,8 @@ fn diagnostic_target(value: Option<&Value>, operation: &str) -> Result<Value, Fa
         "board.get" | "board.edit" | "thread.get" | "thread.edit" | "project.get" => &["id"],
         "thread.create" => &["board_id"],
         "post.list" | "post.create" => &["thread_id"],
-        "post.get" | "post.edit" | "post.history" | "post.delete" | "post.restore"
-        | "post.deleted_body" => &["thread_id", "no"],
+        "post.get" | "post.edit" | "post.history" | "post.delete" | "response.delete"
+        | "post.restore" | "post.deleted_body" => &["thread_id", "no"],
         "response.list" | "response.create" => &["thread_id", "to"],
         "changes.get" | "changes.wait" => &[],
         "board.delete" | "board.restore" | "thread.delete" | "thread.restore" => &["id"],
@@ -402,6 +419,8 @@ fn supported_for_preflight(operation: &str) -> bool {
             | "post.get"
             | "post.create"
             | "post.edit"
+            | "post.delete"
+            | "response.delete"
             | "post.history"
             | "response.create"
             | "response.list"
@@ -422,7 +441,6 @@ fn known_prohibited(operation: &str) -> bool {
             | "board.restore"
             | "thread.delete"
             | "thread.restore"
-            | "post.delete"
             | "post.restore"
             | "post.deleted_body"
             | "project.alias"
@@ -569,7 +587,7 @@ fn diagnostic_target_readable(
         "board.get" | "board.edit" | "thread.list" => "board.get",
         "thread.get" | "thread.edit" => "thread.get",
         "thread.create" => "board.get",
-        "post.get" | "post.edit" | "post.history" => "post.get",
+        "post.get" | "post.edit" | "post.history" | "post.delete" | "response.delete" => "post.get",
         "post.list" | "post.create" | "response.list" | "response.create" => "thread.get",
         _ => return Ok(true),
     };
@@ -621,15 +639,17 @@ fn diagnostic_target_readable(
                 Err(error) => Err(error),
             }
         }
-        "post.get" | "post.edit" | "post.history" => match service::post_get(
-            db,
-            thread.ok_or_else(Fault::internal)?,
-            number(&request.args)?,
-        ) {
-            Ok(item) => Ok(op == "post.get" || op == "post.history" || item["deleted"] != true),
-            Err(error) if unavailable(&error) => Ok(false),
-            Err(error) => Err(error),
-        },
+        "post.get" | "post.edit" | "post.history" | "post.delete" | "response.delete" => {
+            match service::post_get(
+                db,
+                thread.ok_or_else(Fault::internal)?,
+                number(&request.args)?,
+            ) {
+                Ok(item) => Ok(op == "post.get" || op == "post.history" || item["deleted"] != true),
+                Err(error) if unavailable(&error) => Ok(false),
+                Err(error) => Err(error),
+            }
+        }
         "response.create" => match service::post_get(
             db,
             thread.ok_or_else(Fault::internal)?,
@@ -680,6 +700,9 @@ pub(crate) fn dispatch(
     if op.starts_with("identity.") {
         return identity::dispatch(db, op, &request.args, actor);
     }
+    if op == "digest.get" || op.starts_with("inbox.") {
+        return crate::changes::collaboration::dispatch(db, request, actor, policy);
+    }
     if op == "search" {
         return crate::search::ai(db, request, actor, policy);
     }
@@ -713,6 +736,19 @@ pub(crate) fn dispatch(
         decision_fault(decision)?;
     }
     let (board, _thread) = target(db, request)?;
+    if matches!(op, "post.delete" | "response.delete") {
+        let thread = service::required_text(&request.args, "thread_id")?;
+        crate::thread_rules::require(db, request, actor, thread)?;
+        let current = service::post_get(db, thread, number(&request.args)?)?;
+        let revision = number_field(&request.args, "if_revision")?;
+        if current["revision"] != revision {
+            return Err(Fault::new(
+                "REVISION_CONFLICT",
+                6,
+                "The item changed; reload and retry with its current revision",
+            ));
+        }
+    }
     // Operation grants never permit AI access to retained deleted bodies,
     // including revisions saved before deletion. Keep human recovery separate.
     if op == "post.history" {

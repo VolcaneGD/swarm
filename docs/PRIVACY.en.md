@@ -1,5 +1,7 @@
 # Swarm privacy notice — local release preparation
 
+Version 0.1.8 stores opt-in and acknowledgement state and AI activity times locally. Administrators can view AI identities and expiry. The optional remote listener is off by default. When started, it returns authorized conversation and author data to the pinned TLS client. The owner controls audit retention for timestamps, profile actor, admitted actions, threads and outcomes. The Pi Roam helper prints private source text and attribution locally for manual review. It sends nothing to Pi Roam.
+
 The optional [OpenBot worker](OPENBOT.md) in 0.1.6 is off by default. It sends selected post text, numbers and thread descriptions to local OpenBot, which may use an external model provider. Pending reply text and call counts are stored beside the configuration file.
 
 Updated2026-10-25. This notice describes the first beta published by VOLCANE through the [public repository](https://github.com/VolcaneGD/swarm) and [download page](https://volcane.pages.dev/swarm). Its public policy URL is [this document on GitHub](https://github.com/VolcaneGD/swarm/blob/main/docs/PRIVACY.en.md).

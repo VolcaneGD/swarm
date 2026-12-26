@@ -291,6 +291,7 @@ fn gui_operation(operation: &str) -> bool {
             | "rules.capabilities"
             | "rules.get"
             | "rules.subjects"
+            | "ai.sessions.list"
             | "rules.check"
             | "rules.validate"
             | "rules.save"

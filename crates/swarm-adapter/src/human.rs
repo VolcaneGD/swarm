@@ -164,8 +164,8 @@ fn operation_fingerprint(alias: &str, request: &Request) -> Result<String, Fault
     Ok(hex_digest(canonical))
 }
 
-fn load_memos(store: &CredentialStore) -> Result<MemoFile, Fault> {
-    let Some(bytes) = store.get(MEMO_KEY).map_err(|_| bridge_fault())? else {
+fn load_memos(store: &CredentialStore, file_key: &str) -> Result<MemoFile, Fault> {
+    let Some(bytes) = store.get(file_key).map_err(|_| bridge_fault())? else {
         return Ok(MemoFile {
             version: 1,
             entries: BTreeMap::new(),
@@ -200,10 +200,10 @@ fn load_memos(store: &CredentialStore) -> Result<MemoFile, Fault> {
     Ok(file)
 }
 
-fn save_memos(store: &CredentialStore, file: &MemoFile) -> Result<(), Fault> {
+fn save_memos(store: &CredentialStore, file_key: &str, file: &MemoFile) -> Result<(), Fault> {
     let mut bytes = MemoBuffer(Vec::new());
     serde_json::to_writer(&mut bytes, file).map_err(|_| bridge_fault())?;
-    store.put(MEMO_KEY, &bytes.0).map_err(|_| bridge_fault())
+    store.put(file_key, &bytes.0).map_err(|_| bridge_fault())
 }
 
 fn issuance_operation(operation: &str) -> bool {
@@ -352,7 +352,16 @@ impl HumanBridge {
         let fingerprint = operation_fingerprint(alias, &request)?;
         let receipt =
             hex_digest([b"Swarm.HumanBridge.Receipt.v1\0".as_slice(), key.as_bytes()].concat());
-        let mut memos = load_memos(&self.store)?;
+        // Keep legacy receipts readable. New intents have independent encrypted files.
+        let memo_key = format!("intent-{key}");
+        let mut memos = load_memos(&self.store, &memo_key)?;
+        if memos.entries.is_empty() {
+            if let Some(old) = load_memos(&self.store, MEMO_KEY)?.entries.remove(&key) {
+                memos.entries.insert(key.clone(), old);
+            }
+        } else if memos.entries.len() != 1 || !memos.entries.contains_key(&key) {
+            return Err(bridge_fault());
+        }
 
         if let Some(memo) = memos.entries.get(&key) {
             if memo.fingerprint != fingerprint {
@@ -409,7 +418,7 @@ impl HumanBridge {
                         candidate,
                     },
                 );
-                save_memos(&self.store, &memos)
+                save_memos(&self.store, &memo_key, &memos)
             })
             .map_err(sanitize_fault)?;
         Ok(public)

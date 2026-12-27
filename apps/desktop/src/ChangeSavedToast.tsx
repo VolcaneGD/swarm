@@ -13,7 +13,7 @@ const changes = new Set([
   'account.create', 'account.disable', 'account.reset',
   'role.create', 'role.assign', 'permission.batch.save', 'rules.save', 'rules.recovery.apply',
   'display.settings.set', 'notification.settings.set', 'thread.pin', 'thread.subscribe',
-  'retention.settings.set', 'backup.settings.set', 'project.register', 'gui_startup_set',
+  'storage.limits.set', 'retention.settings.set', 'backup.settings.set', 'project.register', 'gui_startup_set',
   'board.edit', 'thread.edit', 'board.delete', 'thread.delete', 'post.delete',
   'board.restore', 'thread.restore', 'post.restore',
 ])

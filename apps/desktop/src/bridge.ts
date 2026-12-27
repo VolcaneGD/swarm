@@ -21,6 +21,10 @@ export function guiPreferenceSet(accountId: string, args: { scope: UiPreferenceS
   return invoke('gui_ui_preferences', { expectedAccountId: accountId, operation: 'ui.preferences.set', args })
 }
 
+export type StorageLimits = { credential_mib: number | null; report_count: number | null; revision: number; used_slots: number }
+export function guiStorageLimits(accountId: string, settings?: Omit<StorageLimits, 'used_slots'>): Promise<StorageLimits> {
+  return invoke('gui_retention_control', { expectedAccountId: accountId, operation: settings ? 'storage.limits.set' : 'storage.limits.get', args: settings ?? {} })
+}
 export type RetentionSettings = { history_days: number | null; deleted_days: number | null; deleted_board_days?: number | null; deleted_thread_days?: number | null; archived_thread_days?: number | null }
 export function guiRetentionSettings(accountId: string): Promise<RetentionSettings> {
   return invoke('gui_retention_control', { expectedAccountId: accountId, operation: 'retention.settings.get', args: {} })

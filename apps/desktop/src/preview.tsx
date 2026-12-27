@@ -263,6 +263,7 @@ function sampleSearch(args: Record<string, unknown>) {
   return { items, next_cursor, total_count: candidates.length }
 }
 
+let sampleLimits: import('./bridge').StorageLimits = { credential_mib: 256, report_count: 200, used_slots: 0, revision: 1 }
 let sampleRetention: import('./bridge').RetentionSettings = { history_days: null, deleted_days: null, deleted_board_days: null, deleted_thread_days: null, archived_thread_days: null }
 mockIPC((command, payload) => {
   const request = !Array.isArray(payload) && typeof payload === 'object' ? payload as Record<string, unknown> : {}
@@ -271,6 +272,11 @@ mockIPC((command, payload) => {
     case 'plugin:app|version': return '0.1.3'
     case 'gui_retention_control': {
       if (!snapshot.account?.is_admin || request.expectedAccountId !== snapshot.account.id) throw { code: 'PERMISSION_DENIED', exit_code: 4, message: 'Retention permission required.' }
+      if (request.operation === 'storage.limits.get') return { ...sampleLimits }
+      if (request.operation === 'storage.limits.set') {
+        sampleLimits = { ...sampleLimits, ...args, revision: sampleLimits.revision + 1 }
+        return { ...sampleLimits }
+      }
       if (request.operation === 'retention.settings.set') sampleRetention = args as import('./bridge').RetentionSettings
       return { ...sampleRetention }
     }

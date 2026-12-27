@@ -300,15 +300,23 @@ fn standalone_runtime_subjects_recheck_role_denials_ownership_deletion_and_revoc
     }
     let human_store =
         swarm_platform::CredentialStore::open(&data.path().join("credentials")).unwrap();
-    let journal: Value =
+    let directory: Value =
         serde_json::from_slice(&human_store.get("candidate-journal").unwrap().unwrap()).unwrap();
-    for candidates in journal["slots"].as_object().unwrap().values() {
-        for candidate in candidates.as_array().unwrap() {
-            if let Some(token) = candidate["token"].as_str() {
-                secrets.push(token.to_owned());
+    assert_eq!(directory["version"], 2);
+    let before = secrets.len();
+    for i in 0..directory["count"].as_u64().unwrap() {
+        let key = format!("candidate-v2-{i}");
+        let record: Value =
+            serde_json::from_slice(&human_store.get(&key).unwrap().unwrap()).unwrap();
+        for candidates in record["slots"].as_object().unwrap().values() {
+            for candidate in candidates.as_array().unwrap() {
+                if let Some(token) = candidate["token"].as_str() {
+                    secrets.push(token.to_owned());
+                }
             }
         }
     }
+    assert!(secrets.len() > before);
     let thread_id = thread["id"].as_str().unwrap();
     let human = gui(
         &client,

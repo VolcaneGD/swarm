@@ -515,7 +515,7 @@ fn replay_under_different_alias_does_not_copy_human_login() {
 }
 
 #[test]
-fn private_memo_capacity_failure_preserves_current_password_and_login() {
+fn full_legacy_memo_does_not_block_password_update() {
     let root = tempfile::tempdir().unwrap();
     let mut service = Service::open(root.path()).unwrap();
     let mut broker = CredentialBroker::open(&root.path().join("credentials")).unwrap();
@@ -524,7 +524,7 @@ fn private_memo_capacity_failure_preserves_current_password_and_login() {
     let old = candidate(&mut service, &mut broker, "admin");
     let store =
         swarm_platform::CredentialStore::open(&root.path().join("gui-credentials")).unwrap();
-    let original = store.get("human-bridge-memos").unwrap().unwrap();
+
     let mut entries = serde_json::Map::new();
     for c in ['1', '2', '3', '4', '5'] {
         entries.insert(key(c), json!({"fingerprint":key(c),"candidate":{"id":"i".repeat(4096),"token":"t".repeat(4096),"recovery_code":"r".repeat(4096)}}));
@@ -545,23 +545,16 @@ fn private_memo_capacity_failure_preserves_current_password_and_login() {
         "account.password",
         json!({"password":"replacement-password","current_password":"fixture-password"}),
     );
-    assert_eq!(
-        bridge
-            .issue(
-                &mut service,
-                &mut broker,
-                "admin",
-                &key('b'),
-                change.clone()
-            )
-            .unwrap_err()
-            .exit_code,
-        8
-    );
-    assert_eq!(store.get("human-bridge-memos").unwrap().unwrap(), encoded);
-    assert!(service.validate_credential_candidate(&old).unwrap().session);
-    assert_eq!(candidate(&mut service, &mut broker, "admin"), old);
-    store.put("human-bridge-memos", &original).unwrap();
+    bridge
+        .issue(
+            &mut service,
+            &mut broker,
+            "admin",
+            &key('b'),
+            change.clone(),
+        )
+        .unwrap();
+    assert!(store.get("human-bridge-memos").unwrap().unwrap() == encoded);
     bridge
         .issue(&mut service, &mut broker, "admin", &key('b'), change)
         .unwrap();

@@ -17,6 +17,7 @@ import { AiSessionExpiryNotice, AiSessionsPanel, useAiSessions } from './AiSessi
 import RulesEditor from './RulesEditor'
 import NotificationSettingsPanel from './NotificationSettingsPanel'
 import BackupSettingsPanel from './BackupSettingsPanel'
+import StorageLimitsPanel from './StorageLimitsPanel'
 import RetentionSettingsPanel from './RetentionSettingsPanel'
 import ProjectSettingsPanel from './ProjectSettingsPanel'
 import { RulesAiGuide } from './SwarmUsageGuides'
@@ -865,7 +866,7 @@ export default function App() {
               { value: 'permissions', label: language === 'ja' ? '権限・ルール' : 'Permissions & rules' },
               { value: 'openbot', label: 'OpenBot' },
               { value: 'notifications', label: language === 'ja' ? '通知' : 'Notifications' },
-              { value: 'retention', label: language === 'ja' ? 'データ保持' : 'Data retention' },
+              { value: 'retention', label: language === 'ja' ? 'データ保存' : 'Data storage' },
               ...(snapshot.account.is_admin ? [{ value: 'backup' as const, label: language === 'ja' ? 'バックアップ' : 'Backup' }] : []),
               { value: 'runtime', label: language === 'ja' ? '起動・常駐' : 'Startup & runtime' },
               { value: 'bug-reports', label: language === 'ja' ? '不具合報告' : 'Bug reports' },
@@ -1010,6 +1011,7 @@ export default function App() {
           <NotificationSettingsPanel key={snapshot.account.id} accountId={snapshot.account.id} language={language} disabled={busy || runtimeStatus?.state !== 'running'} />
           </section>
           <section className="settings-panel" role="tabpanel" id="settings-panel-retention" aria-labelledby="settings-tab-retention" hidden={settingsTab !== 'retention'}>
+            {settingsTab === 'retention' && <StorageLimitsPanel key={'limits-'+snapshot.account.id} accountId={snapshot.account.id} language={language} disabled={busy || runtimeStatus?.state !== 'running'} onBusyChange={setAccountManagementBusy} />}
             {settingsTab === 'retention' && <RetentionSettingsPanel key={snapshot.account.id} accountId={snapshot.account.id} language={language} disabled={busy || runtimeStatus?.state !== 'running'} onBusyChange={setAccountManagementBusy} />}
           </section>
           {snapshot.account.is_admin && <section className="settings-panel" role="tabpanel" id="settings-panel-backup" aria-labelledby="settings-tab-backup" hidden={settingsTab !== 'backup'}>

@@ -394,6 +394,24 @@ fn retention_settings_use_selected_human_and_reject_stale_account() {
         .unwrap()
         .to_owned();
     let id = selected_id.as_str();
+    let initial = host
+        .retention_control(id, "storage.limits.get", json!({}))
+        .unwrap();
+    assert_eq!(initial["credential_mib"], 256);
+    let saved = host
+        .retention_control(
+            id,
+            "storage.limits.set",
+            json!({"credential_mib":null,"report_count":1024,"revision":1}),
+        )
+        .unwrap();
+    assert!(saved["credential_mib"].is_null());
+    assert_eq!(saved["report_count"], 1024);
+    assert_eq!(
+        host.retention_control(id, "storage.limits.get", json!({}))
+            .unwrap(),
+        saved
+    );
     assert_eq!(
         host.retention_control(id, "retention.settings.get", json!({}))
             .unwrap(),
@@ -435,6 +453,16 @@ fn retention_settings_use_selected_human_and_reject_stale_account() {
         .as_str()
         .unwrap()
         .to_owned();
+    assert_eq!(
+        host.retention_control(
+            &reader,
+            "storage.limits.set",
+            json!({"credential_mib":null,"report_count":null,"revision":2})
+        )
+        .unwrap_err()
+        .code,
+        "PERMISSION_DENIED"
+    );
     assert_eq!(
         host.retention_control(&reader, "retention.settings.get", json!({}))
             .unwrap_err()

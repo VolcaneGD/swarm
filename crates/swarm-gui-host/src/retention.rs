@@ -12,7 +12,8 @@ impl GuiHost {
         args: Value,
     ) -> Result<Value, Fault> {
         let fields: &[&str] = match operation {
-            "retention.settings.get" => &[],
+            "retention.settings.get" | "storage.limits.get" => &[],
+            "storage.limits.set" => &["credential_mib", "report_count", "revision"],
             "retention.settings.set" => &[
                 "history_days",
                 "deleted_days",

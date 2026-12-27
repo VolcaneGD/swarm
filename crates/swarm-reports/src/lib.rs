@@ -172,21 +172,100 @@ fn open(root: &Path) -> Result<(CredentialStore, std::fs::File, State)> {
         .private_lease("reports.lease")
         .map_err(|_| "REPORT_BUSY")?;
     let state = match store.get("state").map_err(|_| "REPORT_STORAGE")? {
-        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| "REPORT_STORAGE")?,
+        Some(bytes) => {
+            if let Ok(index) = serde_json::from_slice::<QueueIndex>(&bytes) {
+                if index.bank > 1 || index.pages == 0 {
+                    return Err("REPORT_STORAGE");
+                }
+                let mut state = index.state;
+                for i in 0..index.pages {
+                    let chunk = store
+                        .get(&format!("queue-{}-{i}", index.bank))
+                        .map_err(|_| "REPORT_STORAGE")?
+                        .ok_or("REPORT_STORAGE")?;
+                    let page: Vec<String> =
+                        serde_json::from_slice(&chunk).map_err(|_| "REPORT_STORAGE")?;
+                    if page.is_empty() || page.len() > 1000 {
+                        return Err("REPORT_STORAGE");
+                    }
+                    state.pending.extend(page);
+                }
+                state
+            } else {
+                serde_json::from_slice(&bytes).map_err(|_| "REPORT_STORAGE")?
+            }
+        }
         None => State::default(),
     };
     Ok((store, lease, state))
 }
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QueueIndex {
+    bank: u8,
+    pages: usize,
+    state: State,
+}
+
 fn save(store: &CredentialStore, state: &State) -> Result<()> {
-    store
-        .put(
-            "state",
-            &serde_json::to_vec(state).map_err(|_| "REPORT_STORAGE")?,
-        )
-        .map_err(|_| "REPORT_STORAGE")
+    let previous = store
+        .get("state")
+        .map_err(|_| "REPORT_STORAGE")?
+        .and_then(|b| serde_json::from_slice::<QueueIndex>(&b).ok());
+    // Write the inactive bank before switching the encrypted root pointer.
+    let bytes = if state.pending.len() <= 1000 {
+        serde_json::to_vec(state)
+    } else {
+        let bank = previous.as_ref().map_or(0, |p| 1 - p.bank);
+        for (i, chunk) in state.pending.chunks(1000).enumerate() {
+            store
+                .put(
+                    &format!("queue-{bank}-{i}"),
+                    &serde_json::to_vec(chunk).map_err(|_| "REPORT_STORAGE")?,
+                )
+                .map_err(|_| "REPORT_STORAGE")?;
+        }
+        serde_json::to_vec(&QueueIndex {
+            bank,
+            pages: state.pending.len().div_ceil(1000),
+            state: State {
+                pending: Vec::new(),
+                sent: state.sent.clone(),
+                enabled: state.enabled,
+                consent_version: state.consent_version,
+            },
+        })
+    }
+    .map_err(|_| "REPORT_STORAGE")?;
+    store.put("state", &bytes).map_err(|_| "REPORT_STORAGE")?;
+    if let Some(old) = previous {
+        for i in 0..old.pages {
+            let _ = store.remove(&format!("queue-{}-{i}", old.bank));
+        }
+    }
+    Ok(())
+}
+fn report_limit(root: &Path) -> Result<Option<u64>> {
+    let store = CredentialStore::open(&root.join("credentials")).map_err(|_| "REPORT_STORAGE")?;
+    let Some(bytes) = store
+        .get("storage-limits-v1")
+        .map_err(|_| "REPORT_STORAGE")?
+    else {
+        return Ok(Some(200));
+    };
+    let settings: Value = serde_json::from_slice(&bytes).map_err(|_| "REPORT_STORAGE")?;
+    match settings.get("report_count") {
+        Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .filter(|n| *n > 0)
+            .map(Some)
+            .ok_or("REPORT_STORAGE"),
+        None => Err("REPORT_STORAGE"),
+    }
 }
 fn snapshot(state: &State) -> Value {
-    json!({"enabled":state.enabled && state.consent_version == 1,"pending_count":state.pending.len(),"pending_ids":state.pending,"recent_sent":state.sent.iter().rev().take(20).map(|(id,_)|id).collect::<Vec<_>>(),"endpoint":ENDPOINT,"consent_version":1})
+    json!({"enabled":state.enabled && state.consent_version == 1,"pending_count":state.pending.len(),"pending_ids":state.pending.iter().take(1000).collect::<Vec<_>>(),"pending_ids_truncated":state.pending.len()>1000,"recent_sent":state.sent.iter().rev().take(20).map(|(id,_)|id).collect::<Vec<_>>(),"endpoint":ENDPOINT,"consent_version":1})
 }
 pub fn status(root: &Path) -> Result<Value> {
     let (_, _, state) = open(root)?;
@@ -219,7 +298,7 @@ pub fn submit(root: &Path, report: Report) -> Result<Value> {
         return Err("REPORT_ID_CONFLICT");
     }
     if !state.pending.contains(&report.report_id) {
-        if state.pending.len() >= 200 {
+        if report_limit(root)?.is_some_and(|limit| state.pending.len() as u64 >= limit) {
             return Err("REPORT_QUEUE_FULL");
         }
         // Index first: a partial write remains visible and can be repaired by resubmitting the same report.
@@ -297,6 +376,29 @@ pub fn flush(root: &Path) -> Result<Value> {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    #[test]
+    fn paged_queue_and_limit_changes_preserve_unsent_ids() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let (store, lease, mut state) = open(root).unwrap();
+        assert_eq!(report_limit(root).unwrap(), Some(200));
+        state.pending = (0..2105)
+            .map(|_| uuid::Uuid::new_v4().to_string())
+            .collect();
+        save(&store, &state).unwrap();
+        drop(lease);
+        let (store, lease, mut after) = open(root).unwrap();
+        assert_eq!(after.pending, state.pending);
+        after.pending.remove(0);
+        save(&store, &after).unwrap();
+        drop(lease);
+        assert_eq!(open(root).unwrap().2.pending, after.pending);
+        CredentialStore::open(&root.join("credentials"))
+            .unwrap()
+            .put("storage-limits-v1", br#"{"report_count":null}"#)
+            .unwrap();
+        assert_eq!(report_limit(root).unwrap(), None);
+    }
     fn sample() -> Report {
         Report {
             schema_version: 1,

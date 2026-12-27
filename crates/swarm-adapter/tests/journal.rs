@@ -441,3 +441,217 @@ fn corrupted_encrypted_journal_fails_closed_without_resetting_it() {
     ));
     assert_eq!(std::fs::read(&journal_path).unwrap(), encrypted);
 }
+
+fn sample(id: &str, length: usize) -> CredentialCandidate {
+    CredentialCandidate::Human {
+        id: id.into(),
+        token: "x".repeat(length),
+        recovery_code: Some("synthetic".into()),
+    }
+}
+
+#[test]
+fn legacy_human_recovery_and_ai_resume_survive_migration_and_restart() {
+    let f = fixture();
+    let mut service = Service::open(&f.database).unwrap();
+    let mut broker = CredentialBroker::open(&f.vault).unwrap();
+    account_setup(&mut service, &mut broker);
+    let admin = human_candidate(&mut broker, &mut service, HUMAN_SLOT);
+    assert!(human_fields(&admin).2.is_some());
+    let project_root = tempfile::tempdir().unwrap();
+    let project = registered_project(&mut service, human_token(&admin), project_root.path());
+    broker
+        .issue(
+            &mut service,
+            AI_SLOT,
+            request("identity.start", None, json!({"project_id":project["id"]})),
+        )
+        .unwrap();
+    let ai = ai_candidate(&mut broker, &mut service, AI_SLOT);
+    drop(broker);
+    let path = f._root.path().join("legacy");
+    let store = swarm_platform::CredentialStore::open(&path).unwrap();
+    let mut pending = ai.clone();
+    if let CredentialCandidate::Ai {
+        session_token,
+        resume_secret,
+        ..
+    } = &mut pending
+    {
+        *session_token = "uncommitted".into();
+        *resume_secret = "uncommitted".into();
+    }
+    let old = json!({"version":1,"slots":{(HUMAN_SLOT):[admin],(AI_SLOT):[ai,pending]}});
+    store
+        .put("candidate-journal", &serde_json::to_vec(&old).unwrap())
+        .unwrap();
+    drop(CredentialBroker::open(&path).unwrap());
+    let mut broker = CredentialBroker::open(&path).unwrap();
+    broker.recover(&mut service).unwrap();
+    assert_eq!(
+        human_candidate(&mut broker, &mut service, HUMAN_SLOT),
+        admin
+    );
+    assert_eq!(ai_candidate(&mut broker, &mut service, AI_SLOT), ai);
+    let (id, project_id, _, _, resume) = ai_fields(&ai);
+    let result = broker
+        .issue(
+            &mut service,
+            AI_SLOT,
+            request(
+                "identity.resume",
+                None,
+                json!({"actor_id":id,"project_id":project_id,"resume_secret":resume}),
+            ),
+        )
+        .unwrap();
+    assert_eq!(result["identity"]["id"], id);
+}
+
+#[test]
+fn interrupted_split_retries_from_intact_v1_before_switching() {
+    use sha2::{Digest, Sha256};
+    use std::os::windows::fs::OpenOptionsExt;
+    let f = fixture();
+    let store = swarm_platform::CredentialStore::open(&f.vault).unwrap();
+    let old = serde_json::to_vec(&json!({"version":1,"slots":{
+        "a":[sample("a",31000)],"b":[sample("b",31000)]}}))
+    .unwrap();
+    store.put("candidate-journal", &old).unwrap();
+    store.put("candidate-v2-1", b"interrupted").unwrap();
+    let path = f
+        .vault
+        .join(format!("{:x}.bin", Sha256::digest(b"candidate-v2-1")));
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(path)
+        .unwrap();
+    assert!(CredentialBroker::open(&f.vault).is_err());
+    assert!(store.get("candidate-v2-0").unwrap().is_some());
+    assert!(store.get("candidate-journal").unwrap().unwrap() == old);
+    drop(lock);
+    drop(CredentialBroker::open(&f.vault).unwrap());
+    for (i, name) in ["a", "b"].iter().enumerate() {
+        let data = store.get(&format!("candidate-v2-{i}")).unwrap().unwrap();
+        let record: Value = serde_json::from_slice(&data).unwrap();
+        assert!(record["slots"][*name][0] == json!(sample(name, 31000)));
+    }
+    store.remove("candidate-v2-1").unwrap();
+    assert!(CredentialBroker::open(&f.vault).is_err());
+}
+
+#[test]
+fn aggregate_over_64k_and_oversized_rotation_leave_other_slots_unchanged() {
+    let f = fixture();
+    let mut broker = CredentialBroker::open(&f.vault).unwrap();
+    let store = swarm_platform::CredentialStore::open(&f.vault).unwrap();
+    for i in 0..64 {
+        let name = format!("account-{i}");
+        broker.stage_candidate(&name, sample(&name, 2048)).unwrap();
+    }
+    let first = store.get("candidate-v2-0").unwrap().unwrap();
+    let last = store.get("candidate-v2-63").unwrap().unwrap();
+    assert!(
+        broker
+            .stage_candidate("account-0", sample("account-0", 65536))
+            .is_err()
+    );
+    assert!(first == store.get("candidate-v2-0").unwrap().unwrap());
+    broker
+        .stage_candidate("account-0", sample("account-0", 2300))
+        .unwrap();
+    assert!(last == store.get("candidate-v2-63").unwrap().unwrap());
+    drop(broker);
+    let mut broker = CredentialBroker::open(&f.vault).unwrap();
+    let mut service = Service::open(&f.database).unwrap();
+    broker.recover(&mut service).unwrap();
+    broker
+        .stage_candidate("replacement", sample("new", 50))
+        .unwrap();
+    let directory: Value =
+        serde_json::from_slice(&store.get("candidate-journal").unwrap().unwrap()).unwrap();
+    assert_eq!(directory["count"], 64);
+}
+
+#[test]
+fn damaged_directory_cannot_reset_the_vault() {
+    let f = fixture();
+    let store = swarm_platform::CredentialStore::open(&f.vault).unwrap();
+    store
+        .put("candidate-journal", br#"{"version":2,"count":4097}"#)
+        .unwrap();
+    assert!(CredentialBroker::open(&f.vault).is_err());
+    store.remove("candidate-journal").unwrap();
+    let mut broker = CredentialBroker::open(&f.vault).unwrap();
+    broker.stage_candidate("one", sample("one", 10)).unwrap();
+    drop(broker);
+    store.remove("candidate-journal").unwrap();
+    assert!(CredentialBroker::open(&f.vault).is_err());
+}
+
+#[test]
+fn capacity_allows_rotation_at_4096_and_refuses_only_new_slots() {
+    let f = fixture();
+    let mut broker = CredentialBroker::open(&f.vault).unwrap();
+    for i in 0..4096 {
+        broker
+            .stage_candidate(&format!("slot-{i}"), sample("account", 32))
+            .unwrap();
+    }
+    let err = broker
+        .stage_candidate("extra", sample("extra", 32))
+        .unwrap_err();
+    assert_eq!(err.code, "CREDENTIAL_CAPACITY");
+    broker
+        .stage_candidate("slot-4095", sample("account", 64))
+        .unwrap();
+    drop(broker);
+    let mut reopened = CredentialBroker::open(&f.vault).unwrap();
+    reopened
+        .stage_candidate("slot-0", sample("account", 64))
+        .unwrap();
+    assert_eq!(
+        reopened
+            .stage_candidate("extra", sample("extra", 32))
+            .unwrap_err()
+            .code,
+        "CREDENTIAL_CAPACITY"
+    );
+}
+
+#[test]
+fn limits_persist_reject_stale_changes_and_keep_human_access() {
+    let f = fixture();
+    let mut broker = CredentialBroker::open(&f.vault).unwrap();
+    let set = |revision, limit: Option<u64>| {
+        Some(json!({"revision":revision,"credential_mib":limit,"report_count":null}))
+    };
+    broker.storage_settings(set(1, Some(1))).unwrap();
+    for i in 0..16 {
+        broker
+            .stage_candidate(&format!("slot-{i}"), sample("test", 24))
+            .unwrap();
+    }
+    assert!(
+        broker
+            .stage_candidate("extra", sample("extra", 24))
+            .is_err()
+    );
+    broker
+        .stage_candidate("human-admin", sample("admin", 24))
+        .unwrap();
+    assert!(broker.storage_settings(set(1, None)).is_err());
+    broker.storage_settings(set(2, None)).unwrap();
+    drop(broker);
+    let mut broker = CredentialBroker::open(&f.vault).unwrap();
+    broker
+        .stage_candidate("extra", sample("extra", 24))
+        .unwrap();
+    assert!(broker.storage_settings(set(3, Some(1))).is_err());
+    assert_eq!(broker.storage_settings(None).unwrap()["used_slots"], 17);
+    assert_eq!(
+        broker.storage_settings(set(3, Some(1024))).unwrap()["credential_mib"],
+        1024
+    );
+}

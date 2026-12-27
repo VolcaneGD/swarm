@@ -319,7 +319,7 @@ describe('authentication interface', () => {
     expect(dialog.lastElementChild?.tagName).toBe('FOOTER')
     expect(dialog.querySelector('footer .settings-close-button')?.textContent).toBe('Close settings')
     const settingsTabs = [...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
-    expect(settingsTabs.map((tab) => tab.textContent)).toEqual(['Basic settings', 'Account', 'Projects', 'Permissions & rules', 'OpenBot', 'Notifications', 'Data retention', 'Backup', 'Startup & runtime', 'Bug reports'])
+    expect(settingsTabs.map((tab) => tab.textContent)).toEqual(['Basic settings', 'Account', 'Projects', 'Permissions & rules', 'OpenBot', 'Notifications', 'Data storage', 'Backup', 'Startup & runtime', 'Bug reports'])
     expect(settingsTabs[0].getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(settingsTabs[0])
     expect(dialog.querySelector('[role="tabpanel"]:not([hidden]) button[aria-label="Language"]')).not.toBeNull()

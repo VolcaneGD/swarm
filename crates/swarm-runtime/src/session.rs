@@ -240,6 +240,20 @@ impl SessionBridge {
         alias: &str,
         request: Request,
     ) -> Result<Value, Fault> {
+        if matches!(
+            request.operation.as_str(),
+            "storage.limits.get" | "storage.limits.set"
+        ) {
+            let set = request.operation == "storage.limits.set";
+            let mut auth = request;
+            let args = std::mem::replace(&mut auth.args, json!({}));
+            auth.operation = "retention.settings.get".into();
+            self.human.request(service, &mut self.broker, alias, auth)?;
+            if !set && args != json!({}) {
+                return Err(invalid());
+            }
+            return self.broker.storage_settings(set.then_some(args));
+        }
         self.human
             .request(service, &mut self.broker, alias, request)
     }

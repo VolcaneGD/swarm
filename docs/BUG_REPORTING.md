@@ -13,7 +13,7 @@ Windows DPAPI-protected queue. Disabling consent pauses later uploads; it does n
 delete reports already received by the developer. On a running desktop, queued
 reports retry every60seconds, at most3per batch with an8second request timeout.
 The CLI can explicitly retry without starting the runtime or clearing a stop.
-At most200reports are queued locally; queue-full/storage errors require preserving
+The queue defaults to 200 reports. Change the limit or select Unlimited in Settings → Data storage. When storage fails, preserve
 the redacted JSON separately and reporting the failure honestly.
 
 Only the explicit structured report is uploaded. Swarm does not collect conversation

@@ -10,3 +10,12 @@
 .drive-unavailable { display:inline-flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; max-width:100% }
 .drive-unavailable small { color:var(--muted) }
 .drive-unavailable button { overflow-wrap:anywhere; min-width:0 }
+
+.image-folders { display:grid; gap:10px; margin-block:16px; min-width:0 }
+.image-folders label { display:grid; gap:4px; min-width:0 }
+.image-folders input { min-width:0; padding:7px 10px; font:inherit }
+.image-folders button { justify-self:start; flex-shrink:0 }
+.image-rule { display:flex; gap:10px; align-items:center; justify-content:space-between; overflow-wrap:anywhere }
+.image-path-hint { overflow-wrap:anywhere }
+.image-path-hint .post-link { margin-inline-start:6px }
+.markdown-body select { max-width:100% }

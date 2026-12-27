@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MarkdownBody from './MarkdownBody'
+import { ImageAccount } from './ImageFolders'
 
 let host: HTMLDivElement
 let root: Root
@@ -179,4 +180,69 @@ it('preserves the resource key, limits retries, and loads originals only on requ
 it('leaves Drive folders, impostors and malformed file IDs as links', async () => {
   await render(['https://drive.google.com/drive/folders/abcDEF123456', 'https://drive.google.com.example.org/file/d/abcDEF123456/view', 'https://drive.google.com/open?id=x'].join('\n\n'))
   expect(host.querySelector('.post-picture')).toBeNull()
+})
+
+it('recognizes WebP CDN variants and explicit extensionless images without probing normal links', async () => {
+  const urls = ['https://cdn.example.org/x.WEBP?width=50#sample', 'https://cdn.example.org/photo?format=webp',
+    'https://cdn.example.org/p%2Ewebp', 'https://cdn.example.org/media?fm=avif',
+    'https://cdn.example.org/p.apng', 'https://cdn.example.org/p.bmp', 'https://cdn.example.org/x.webp',
+    'https://cdn.example.org/render/42']
+  await render([...urls.slice(0,6), '`' + urls[6] + '`', '![example](' + urls[7] + ')',
+    'https://cdn.example.org/page', '![private](https://127.0.0.1/p.webp)'].join('\n\n'))
+  const sources = Array.from(host.querySelectorAll<HTMLImageElement>('.post-picture img'), el => el.src)
+  expect(sources).toEqual(urls)
+})
+
+it('finds a WebP link directly after a Japanese label and leaves fenced examples alone', async () => {
+  await render('画像：https://cdn.example.org/a.webp。\n\n~~~\nhttps://cdn.example.org/example.webp\n~~~')
+  const images = host.querySelectorAll<HTMLImageElement>('.post-picture img')
+  expect(images).toHaveLength(1)
+  expect(images[0].src).toBe('https://cdn.example.org/a.webp')
+})
+
+it('resolves a historical Muse path after a Japanese label without editing the post',async()=>{
+  const name='workspace/imagine_media/media-generation-sketch-0-12345678-1234-1234-abcd-123456789abc.webp'
+  const spy=vi.fn().mockRejectedValue(new Error('not saved yet'))
+  vi.stubGlobal('__TAURI_INTERNALS__',{invoke:spy})
+  try{
+    host=document.createElement('div')
+    document.body.append(host)
+    root=createRoot(host)
+    await act(async()=>{
+      root.render(<ImageAccount.Provider value="a"><MarkdownBody author="muse" language="ja" onOpenLink={vi.fn()}>{'作品の説明\nパス: '+name}</MarkdownBody></ImageAccount.Provider>)
+    })
+    expect(spy.mock.calls[0].slice(0,2)).toEqual(['post_image',{path:name}])
+    expect(host.textContent).toContain(name)
+    expect(host.textContent).toContain('画像フォルダを指定')
+  }finally{vi.unstubAllGlobals()}
+})
+
+it('applies a folder choice to the existing post only for this viewer and author', async () => {
+  const spy = vi.fn().mockImplementation((command) => command === 'gui_image_folder'
+    ? Promise.resolve('D:\\art') : Promise.reject(new Error('fixture')))
+  vi.stubGlobal('__TAURI_INTERNALS__', { invoke: spy })
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  const view = async (id: string, author: string) => act(async () => {
+    root.render(<ImageAccount.Provider value={id}><MarkdownBody author={author} language="ja" onOpenLink={vi.fn()}>{'パス: work/art.webp'}</MarkdownBody></ImageAccount.Provider>)
+  })
+  try {
+    await view('viewer','artist')
+    expect(spy).not.toHaveBeenCalled()
+    await act(async () => host.querySelector<HTMLButtonElement>('.post-link')!.click())
+    expect(spy.mock.calls.map(call => call.slice(0,2))).toEqual([
+      ['gui_image_folder', {expectedAccountId:'viewer'}],
+      ['post_image', {path:'D:\\art\\art.webp'}],
+    ])
+    spy.mockClear()
+    await view('other','artist')
+    await view('viewer','other')
+    expect(spy).not.toHaveBeenCalled()
+    await view('viewer','artist')
+    expect(spy.mock.calls[0][0]).toBe('post_image')
+  } finally {
+    localStorage.removeItem('swarm.image-folders.v1.viewer')
+    vi.unstubAllGlobals()
+  }
 })

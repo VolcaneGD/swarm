@@ -89,6 +89,7 @@ pub struct CredentialBroker {
     free: BTreeSet<usize>,
     count: usize,
     limits: Limits,
+    settings: CredentialStore,
 }
 impl std::fmt::Debug for CredentialBroker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -137,19 +138,23 @@ impl CredentialBroker {
     pub fn open(root: &Path) -> Result<Self, Fault> {
         let store = CredentialStore::open(root).map_err(|_| storage_error())?;
         let lease = acquire_lease(&store)?;
-        let limits: Limits = match store.get(LIMIT_KEY).map_err(|_| storage_error())? {
+        let settings =
+            CredentialStore::open(&root.join("settings")).map_err(|_| storage_error())?;
+        let limits: Limits = match settings.get(LIMIT_KEY).map_err(|_| storage_error())? {
             Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| invalid())?,
             None => Limits::default(),
         };
         limits.validate()?;
         let mut broker = Self {
             limits,
+            settings,
             store,
             _lease: lease,
             index: BTreeMap::new(),
             free: BTreeSet::new(),
             count: 0,
         };
+        broker.observe_restore()?;
         broker.initialize()?;
         Ok(broker)
     }
@@ -175,6 +180,7 @@ impl CredentialBroker {
         &mut self,
         change: Option<serde_json::Value>,
     ) -> Result<serde_json::Value, Fault> {
+        self.observe_restore()?;
         if let Some(value) = change {
             if value.get("credential_mib").is_none() || value.get("report_count").is_none() {
                 return Err(Fault::new("INVALID_INPUT", 2, "Missing storage limits"));
@@ -193,7 +199,7 @@ impl CredentialBroker {
                 ));
             }
             next.revision += 1;
-            self.store
+            self.settings
                 .put(
                     LIMIT_KEY,
                     &serde_json::to_vec(&next).map_err(|_| invalid())?,
@@ -204,6 +210,38 @@ impl CredentialBroker {
         let mut result = serde_json::to_value(&self.limits).map_err(|_| invalid())?;
         result["used_slots"] = self.used().into();
         Ok(result)
+    }
+
+    // Restore owns the service gate but the broker lease outlives the restored DB.
+    // Only an explicit, encrypted reset may invalidate the live index.
+    fn observe_restore(&mut self) -> Result<(), Fault> {
+        if let Some(marker) = self
+            .store
+            .get("restore-reset")
+            .map_err(|_| storage_error())?
+        {
+            if marker.as_slice() != b"cleared"
+                || self
+                    .store
+                    .get(JOURNAL_KEY)
+                    .map_err(|_| storage_error())?
+                    .is_some()
+                || self
+                    .store
+                    .get(&slot_key(0))
+                    .map_err(|_| storage_error())?
+                    .is_some()
+            {
+                return Err(invalid());
+            }
+            self.store
+                .remove("restore-reset")
+                .map_err(|_| storage_error())?;
+            self.index.clear();
+            self.free.clear();
+            self.count = 0;
+        }
+        Ok(())
     }
 
     fn initialize(&mut self) -> Result<(), Fault> {
@@ -367,6 +405,7 @@ impl CredentialBroker {
         if !valid_slot(slot) {
             return Err(invalid());
         }
+        self.observe_restore()?;
         let mut values = self.candidates(slot)?;
         if let Some(previous) = values.last() {
             if !same_subject(previous, &candidate) {
@@ -397,6 +436,7 @@ impl CredentialBroker {
     }
 
     fn prepare_issue(&mut self, service: &mut Service, slot: &str) -> Result<(), Fault> {
+        self.observe_restore()?;
         if self.full(slot) {
             // A long-running runtime can reach capacity after other sessions expired.
             // Reclaim only candidates rejected by the existing database validity checks.
@@ -455,6 +495,7 @@ impl CredentialBroker {
     /// Reconcile encrypted candidates against a committed, read-only DB view.
     /// Does not resume sessions, renew identities, or grant application rights.
     pub fn recover(&mut self, service: &mut Service) -> Result<(), Fault> {
+        self.observe_restore()?;
         for slot in self.index.keys().cloned().collect::<Vec<_>>() {
             self.recover_slot(service, &slot)?;
         }
@@ -497,6 +538,7 @@ impl CredentialBroker {
         if !valid_slot(slot) {
             return Err(invalid());
         }
+        self.observe_restore()?;
         self.recover_slot(service, slot)?;
         Ok(self.candidates(slot)?.pop())
     }

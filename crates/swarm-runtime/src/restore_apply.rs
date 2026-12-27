@@ -134,6 +134,10 @@ fn clear_credentials(root: &Path) -> Result<(), swarm_core::protocol::Fault> {
             .clear()
             .map_err(|_| storage())?;
     }
+    CredentialStore::open(&root.join("credentials"))
+        .map_err(|_| storage())?
+        .put("restore-reset", b"cleared")
+        .map_err(|_| storage())?;
     let state = CredentialStore::open(&root.join("gui-state")).map_err(|_| storage())?;
     for key in ["selection", "pending-auth", "pending-create"] {
         state.remove(key).map_err(|_| storage())?;

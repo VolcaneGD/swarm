@@ -390,10 +390,9 @@ mod imp {
 
         impl IsolatedRegistration {
             fn new() -> Self {
-                let temp = tempfile::Builder::new()
-                    .prefix(&format!("swarm-startup-{}-", Uuid::new_v4()))
-                    .tempdir()
-                    .unwrap();
+                // Keep the fixture within the Windows Run command length even
+                // when the test binary is built in a nested release checkout.
+                let temp = tempfile::tempdir().unwrap();
                 let executable = std::env::current_exe().unwrap();
                 let key_text = format!(r"{TEST_KEY_ROOT}\{}", Uuid::new_v4());
                 let registration =

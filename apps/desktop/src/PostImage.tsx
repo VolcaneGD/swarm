@@ -2,10 +2,30 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { normalizeSafeExternalUrl } from './safe-links'
 import './PostImage.css'
+import { relativeImage } from './imagePaths'
 
 type SizePair = { small: string; large: string }
 type Preview = SizePair & { alternate?: SizePair; original?: string }
-export function imageUrl(raw: string): Preview | null {
+// Treat a format hint as a reason to try the WebView image decoder, never as a MIME guarantee.
+const pictureFormat = /^(?:apng|avif|avifs|bmp|cur|dib|gif|heic|heif|ico|jfif|jpe?g|jpe|jxl|jp2|pjpeg|pjp|png|svgz?|tiff?|webp|xbm)$/i
+function pictureName(name: string) {
+  const leaf = name.split('/').pop() ?? ''
+  const dot = leaf.lastIndexOf('.')
+  return dot >= 0 && pictureFormat.test(leaf.slice(dot + 1).replace(/:(?:large|small|orig|medium)$/i, ''))
+}
+function pictureHint(url: URL) {
+  let path = url.pathname
+  try { path = decodeURIComponent(path) } catch { /* Keep literal path for malformed percent escapes. */ }
+  if (pictureName(path.replace(/\/+$/, ''))) return true
+  for (const [key, value] of url.searchParams) {
+    if (/^(?:format|fm|ext|output|type|mime|content-type|response-content-type)$/i.test(key)
+      && pictureFormat.test(value.replace(/^image\//i, ''))) return true
+    if (/^(?:filename|file|name|image|src|url)$/i.test(key) && pictureName(value.split(/[?#]/, 1)[0])) return true
+  }
+  return false
+}
+
+export function imageUrl(raw: string, explicit = false): Preview | null {
   const safe = normalizeSafeExternalUrl(raw)
   if (!safe) return null
   const url = new URL(safe)
@@ -31,33 +51,66 @@ export function imageUrl(raw: string): Preview | null {
       original: 'https://drive.usercontent.google.com/download?export=view&id=' + id + resource,
     }
   }
-  return /\.(png|jpe?g|webp|gif)$/i.test(url.pathname) ? { small: safe, large: safe } : null
+  if (explicit || pictureHint(url)) return { small: safe, large: safe }
+  // GFM may include trailing Japanese punctuation in an autolink.
+  if (!url.search && !url.hash) {
+    const trimmed = url.pathname.replace(/(?:(?:%E3%80%(?:81|82|8D|8F|91))|%EF%BC%(?:89|81|9F))+$/i, '')
+    if (trimmed !== url.pathname) {
+      url.pathname = trimmed
+      if (pictureHint(url)) return { small: url.href, large: url.href }
+    }
+  }
+  return null
 }
 
 // Transform text nodes only, never link targets, raw HTML, or fenced examples.
 type Node = { type: string; tagName?: string; value?: string; children?: Node[]; properties?: Record<string,string> }
 export function localPictures() {
-  const pattern = /(?<![a-zA-Z0-9_\\/:])[a-z]:[\\/][^\r\n<>:"|?*]*?\.(?:jpe?g|png|gif|webp)(?![\w.])/gi
+  const pattern = /(?<![a-zA-Z0-9_\\/:])https:\/\/[^\s<>"`「」『』【】、。！？（）]+|(?<![a-zA-Z0-9_\\/:])[a-z]:[\\/][^\r\n<>:"|?*]*?\.(?:jpe?g|jfif|png|apng|gif|webp|bmp|ico|avif)(?![\w.])/gi
+  let remaining = 8
+  function relativeNodes(value:string): Node[] {
+    const parts: Node[] = []
+    let end = 0
+    // Permit spaces in a quoted path or an entire labelled line. Never extract
+    // a suffix from a URL, UNC path, absolute path or parent traversal.
+    const pattern = /(^|[\r\n])[ \t]*(?:(?:パス|画像|path|image)[ \t]*[:：][ \t]*)?([^\r\n<>:"|?*]+?\.(?:jpe?g|jfif|png|apng|gif|webp|bmp|ico|avif))(?=[ \t]*(?:[\r\n]|$))|(?:^|[\s「（("'：])([^\s<>:"'|?*「」（）()]+?\.(?:jpe?g|jfif|png|apng|gif|webp|bmp|ico|avif))(?=$|[\s」）)"'。、,])/gim
+    for (const match of value.matchAll(pattern)) {
+      const raw = match[2] ?? match[3]
+      const start = match.index+match[0].length-raw.length
+      if (!relativeImage(raw) || /(?:https?|file):$/i.test(value.slice(0,start))) continue
+      if (start>end) parts.push({ type:'text',value:value.slice(end,start) })
+      parts.push({type:'element',tagName:'span',properties:{dataRelativePicture:raw,dataDeferred:remaining<=0?'yes':'no'},children:[{type:'text',value:raw}]})
+      end=start+raw.length
+      remaining--
+    }
+    if (end<value.length) parts.push({type:'text',value:value.slice(end)})
+    return parts
+  }
   function visit(node: Node) {
     if (!node.children || ['a','pre','script','style'].includes(node.tagName || '')) return
     node.children = node.children.flatMap(child => {
       if (child.type !== 'text' || !child.value) { visit(child); return [child] }
-      if (node.tagName === 'code' && imageUrl(child.value)?.alternate) {
+      if (node.tagName === 'code' && imageUrl(child.value)) {
         return [{ type:'element', tagName:'a', properties:{ href:child.value }, children:[child] } as Node]
       }
       const parts: Node[] = []
       let end = 0
       for (const m of child.value.matchAll(pattern)) {
+        const https = /^https:\/\//i.test(m[0])
+        const value = https ? m[0].replace(/[.,;!]+$/, '') : m[0]
+        if (https && (node.tagName === 'code' || !imageUrl(value))) continue
         if (m.index > end) parts.push({ type:'text', value:child.value.slice(end,m.index) })
-        parts.push({ type:'element', tagName:'span', properties:{ dataLocalPicture:m[0] }, children:[{ type:'text',value:m[0] }] })
-        end = m.index + m[0].length
+        parts.push(https
+          ? { type:'element', tagName:'a', properties:{ href:value }, children:[{ type:'text',value }] }
+          : { type:'element', tagName:'span', properties:{ dataLocalPicture:value }, children:[{ type:'text',value }] })
+        end = m.index + value.length
       }
-      if (!end) return [child]
+      if (!end) return relativeNodes(child.value)
       if (end < child.value.length) parts.push({ type:'text', value:child.value.slice(end) })
-      return parts
+      return parts.flatMap(part => part.type === 'text' && part.value ? relativeNodes(part.value) : [part])
     })
   }
-  return visit
+  return (node: Node) => { remaining = 8; visit(node) }
 }
 
 export default function PostImage({ path, remote, fallback, ja, label }: {
@@ -79,7 +132,8 @@ export default function PostImage({ path, remote, fallback, ja, label }: {
       invoke<ArrayBuffer>('post_image', { path }).then(data => {
         if (gone) return
         const ext = path!.split('.').pop()!.toLowerCase()
-        blob = URL.createObjectURL(new Blob([data], { type:'image/' + (ext === 'jpg' ? 'jpeg' : ext) }))
+        const mime = ['jpg','jfif'].includes(ext) ? 'jpeg' : ext === 'ico' ? 'x-icon' : ext === 'apng' ? 'png' : ext
+        blob = URL.createObjectURL(new Blob([data], { type:'image/' + mime }))
         setLocal(blob)
       }).catch(() => { if (!gone) fail(true) })
     }

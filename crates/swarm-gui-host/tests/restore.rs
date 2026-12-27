@@ -144,6 +144,13 @@ fn restore_application_over_real_pipe_requires_final_confirmation_and_reauthenti
     let checks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         host.select_restore_backup(&id, &archives.join("selected.backup"))
             .unwrap();
+        let limits = host
+            .retention_control(
+                &id,
+                "storage.limits.set",
+                serde_json::json!({"credential_mib":null,"report_count":500,"revision":1}),
+            )
+            .unwrap();
         assert!(host.apply_restore(&id, true).is_err()); // selected is not prepared
         host.prepare_restore(&id, true).unwrap();
         assert_eq!(
@@ -160,6 +167,11 @@ fn restore_application_over_real_pipe_requires_final_confirmation_and_reauthenti
             id
         );
         assert_eq!(host.restore_status(&id).unwrap()["state"], "applied");
+        assert_eq!(
+            host.retention_control(&id, "storage.limits.get", serde_json::json!({}))
+                .unwrap(),
+            limits
+        );
         // Terminal result still works after input removal. Retry never reapplies.
         swarm_platform::BackupStore::open(&archives)
             .unwrap()

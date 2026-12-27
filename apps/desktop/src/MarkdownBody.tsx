@@ -2,6 +2,8 @@ import { isValidElement, memo, useMemo, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import './MarkdownBody.css'
+import { RelativePicture } from './ImageFolders'
+import { relativeImage } from './imagePaths'
 import PostImage, { imageUrl, localPictures } from './PostImage'
 import { normalizeSafeExternalUrl } from './safe-links'
 
@@ -51,7 +53,9 @@ function MarkdownBody({
   children,
   language,
   onOpenLink,
+  author = '',
 }: {
+  author?: string
   children: string | null | undefined
   language: Language
   onOpenLink: (normalizedUrl: string, opener: HTMLButtonElement) => void
@@ -59,6 +63,8 @@ function MarkdownBody({
   const imageText = language === 'ja' ? '画像を表示しません' : 'Image omitted'
   const components = useMemo<Components>(() => ({
     span({ node, children: content }) {
+      const relative = node?.properties?.dataRelativePicture
+      if (typeof relative === 'string') return <RelativePicture key={relative} deferred={node?.properties?.dataDeferred==='yes'} raw={relative} author={author} ja={language==='ja'}/>
       const path = node?.properties?.dataLocalPicture
       return typeof path === 'string' ? <PostImage key={path} path={path} label={path} ja={language === 'ja'} fallback={content} /> : <span>{content}</span>
     },
@@ -70,7 +76,10 @@ function MarkdownBody({
       return remote ? <PostImage key={safeUrl} remote={remote} label={getCodeText(linkChildren) || safeUrl} ja={language === 'ja'} fallback={link} /> : link
     },
     img({ alt, src }) {
-      const remote = typeof src === 'string' && imageUrl(src)
+      if (author && typeof src==='string' && relativeImage(src)) {
+        return <RelativePicture key={src} raw={src} author={author} ja={language==='ja'}/>
+      }
+      const remote = typeof src === 'string' && imageUrl(src, true)
       if (remote) {
         const url = normalizeSafeExternalUrl(String(src))!
         const fallback = <button type="button" className="markdown-link" onClick={event => onOpenLink(url, event.currentTarget)}>{alt || url}</button>
@@ -103,7 +112,7 @@ function MarkdownBody({
       if (type !== 'checkbox') return null
       return <input type="checkbox" checked={checked} disabled={disabled ?? true} readOnly aria-readonly="true" />
     },
-  }), [imageText, language, onOpenLink])
+  }), [imageText, language, onOpenLink, author])
 
   return <div className="markdown-body" data-testid="markdown-body">
     {children && isLiteralParagraph(children)

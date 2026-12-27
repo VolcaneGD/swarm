@@ -2861,7 +2861,7 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
                   <strong>{authorLabel(post, language)}</strong><time dateTime={post.created_at}>{localizedDate(post.created_at, language)}</time>{post.edited_by && <span className="edited-mark">{t.edited}{post.editor_display_id ? ` · ${post.editor_display_id}` : ''}</span>}
                   {threaded && descendantCount > 0 && <button className="thread-subtree-toggle" data-testid={`threaded-collapse-${post.no}`} type="button" aria-expanded={!isCollapsed} aria-label={isCollapsed ? t.expandReplies(descendantCount) : t.collapseReplies(descendantCount)} onClick={() => toggleConversationPost(post.no)}>{isCollapsed ? '+' : '−'} <span>{descendantCount}</span></button>}
                 </header>
-                {post.deleted ? <p className="post-deleted">{t.deleted}{post.restore_available === false ? language === 'ja' ? ' — 保持期限を過ぎたため復元できません。' : ' — Retention expired; restoration unavailable.' : ''}</p> : <MarkdownBody language={language} onOpenLink={requestExternalOpen}>{post.body}</MarkdownBody>}
+                {post.deleted ? <p className="post-deleted">{t.deleted}{post.restore_available === false ? language === 'ja' ? ' — 保持期限を過ぎたため復元できません。' : ' — Retention expired; restoration unavailable.' : ''}</p> : <MarkdownBody author={post.author?.display_id} language={language} onOpenLink={requestExternalOpen}>{post.body}</MarkdownBody>}
                 <footer className="post-relations">
                   {post.reply_to !== null && <button className="post-link" type="button" onClick={() => void followReply(post.reply_to!)}>{t.replyTo} No. {post.reply_to}</button>}
                   {post.response_count > 0 && <button className="response-badge" type="button" aria-label={`${post.response_count >= 99 ? '99+' : post.response_count} ${t.responses}`} onClick={() => void openResponses(post)}>{post.response_count >= 99 ? '99+' : post.response_count} {t.responses}</button>}
@@ -2875,7 +2875,7 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
                   <h2>{t.editPost} · No. {post.no}</h2>
                   {postEditor.latest && postEditor.reviewedLatest && <section className="latest-version" aria-label={t.latestVersion}>
                     <h3>{t.latestVersion} · revision {postEditor.latest.revision}</h3>
-                    <MarkdownBody language={language} onOpenLink={requestExternalOpen}>{postEditor.latest.body}</MarkdownBody>
+                    <MarkdownBody author={postEditor.latest.author?.display_id} language={language} onOpenLink={requestExternalOpen}>{postEditor.latest.body}</MarkdownBody>
                   </section>}
                   <label className="field"><span>{t.editBody}</span><textarea value={postEditor.draft} onChange={(event) => setPostEditor({ ...postEditor, draft: event.target.value, error: '' })} disabled={postEditor.saving || postEditor.reloading || creationStatus.pending || creationBusy || busy} rows={5} /></label>
                   <div className="composer-footer"><span className={`byte-count${characterCount(postEditor.draft) > BODY_LIMIT ? ' is-over-limit' : ''}`} role="status">{characterCounter(postEditor.draft, BODY_LIMIT, language)}</span><div className="post-edit-actions">
@@ -2905,8 +2905,8 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
             {(responseState || parentPost) && <section className="related-panel" aria-live="polite" aria-label={t.responses}>
               {responseState === 'loading' && <p>{t.threadLoading}</p>}
               {responseState === 'failed' && <p className="workspace-error">{t.responseFailed}</p>}
-              {responses && <><h2>No. {responses.target} · {t.responses}</h2>{responses.items.length ? responses.items.map((response) => <div className="related-post" key={response.no}><strong>{authorLabel(response, language)}</strong><MarkdownBody language={language} onOpenLink={requestExternalOpen}>{response.body}</MarkdownBody></div>) : <p>{t.noResponses}</p>}{responseNext !== null && <button className="button button-secondary older-button" type="button" onClick={() => void loadOlderResponses()} disabled={responsePaging}>{responsePaging ? t.loadingOlder : t.older}</button>}</>}
-              {parentPost && <div className="related-post"><strong>{t.replyTo} · {authorLabel(parentPost, language)}</strong>{parentPost.deleted ? <p>{t.deleted}</p> : <MarkdownBody language={language} onOpenLink={requestExternalOpen}>{parentPost.body}</MarkdownBody>}</div>}
+              {responses && <><h2>No. {responses.target} · {t.responses}</h2>{responses.items.length ? responses.items.map((response) => <div className="related-post" key={response.no}><strong>{authorLabel(response, language)}</strong><MarkdownBody author={response.author?.display_id} language={language} onOpenLink={requestExternalOpen}>{response.body}</MarkdownBody></div>) : <p>{t.noResponses}</p>}{responseNext !== null && <button className="button button-secondary older-button" type="button" onClick={() => void loadOlderResponses()} disabled={responsePaging}>{responsePaging ? t.loadingOlder : t.older}</button>}</>}
+              {parentPost && <div className="related-post"><strong>{t.replyTo} · {authorLabel(parentPost, language)}</strong>{parentPost.deleted ? <p>{t.deleted}</p> : <MarkdownBody author={parentPost.author?.display_id} language={language} onOpenLink={requestExternalOpen}>{parentPost.body}</MarkdownBody>}</div>}
             </section>}
             {capabilityState === 'ready' && !canCreatePost && !canCreateResponse && !threadAtLimit && <p className="workspace-status">{t.noCreatePermission}</p>}
             {capabilityState === 'loading' && <p className="workspace-status" role="status">{t.checkingPermissions}</p>}
@@ -2975,9 +2975,9 @@ export default function Workspace({ language, accountId = 'test', onLogout, onSe
             {postHistory.state === 'failed' && <p className="workspace-error" role="alert">{t.historyFailed}</p>}
             {postHistory.state === 'ready' && !historyPost && <p className="workspace-error" role="alert">{t.historyFailed}</p>}
             {postHistory.state === 'ready' && historyPost && <>
-              <section className="history-version current-version"><h3>{t.currentVersion} · revision {historyPost.revision}</h3><MarkdownBody language={language} onOpenLink={requestExternalOpen}>{historyPost.body}</MarkdownBody></section>
+              <section className="history-version current-version"><h3>{t.currentVersion} · revision {historyPost.revision}</h3><MarkdownBody author={historyPost.author?.display_id} language={language} onOpenLink={requestExternalOpen}>{historyPost.body}</MarkdownBody></section>
               {postHistory.items.length === 0 ? <p>{t.historyEmpty}</p> : <div className="history-version-list">{postHistory.items.map((item) => <article className="history-version" key={item.revision}>
-                <h3>{t.beforeRevision(item.revision)}</h3><MarkdownBody language={language} onOpenLink={requestExternalOpen}>{item.body}</MarkdownBody>
+                <h3>{t.beforeRevision(item.revision)}</h3><MarkdownBody author={historyPost.author?.display_id} language={language} onOpenLink={requestExternalOpen}>{item.body}</MarkdownBody>
                 <dl><div><dt>{t.updatedBy}</dt><dd>{historyEditorLabel(item, language)}</dd></div><div><dt>{t.savedAt}</dt><dd><time dateTime={item.saved_at}>{localizedDate(item.saved_at, language)}</time></dd></div></dl>
               </article>)}</div>}
             </>}

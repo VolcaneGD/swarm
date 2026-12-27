@@ -31,6 +31,44 @@ struct AvailableUpdate {
 struct InstallGuard<'a>(&'a AtomicBool);
 
 #[tauri::command]
+async fn gui_image_folder(
+    window: tauri::WebviewWindow,
+    state: State<'_, SharedHost>,
+    expected_account_id: String,
+) -> Result<Option<String>, Fault> {
+    if window.label() != "main" || expected_account_id.is_empty() {
+        return Err(host_unavailable());
+    }
+    let shared = state.inner().clone();
+    let expected = expected_account_id.clone();
+    with_host(shared.clone(), move |host| {
+        if host.snapshot()?["account"]["id"].as_str() != Some(expected.as_str()) {
+            return Err(host_unavailable());
+        }
+        Ok(())
+    })
+    .await?;
+    let picker = window.dialog().file().set_parent(&window);
+    let selected = tauri::async_runtime::spawn_blocking(move || picker.blocking_pick_folder())
+        .await
+        .map_err(|_| host_unavailable())?;
+    let Some(folder) = selected else {
+        return Ok(None);
+    };
+    let path = folder.into_path().map_err(|_| host_unavailable())?;
+    with_host(shared, move |host| {
+        if host.snapshot()?["account"]["id"].as_str() != Some(expected_account_id.as_str())
+            || path.parent().is_none()
+            || !post_image::fixed_directory(&path)
+        {
+            return Err(host_unavailable());
+        }
+        Ok(Some(path.to_str().ok_or_else(host_unavailable)?.to_owned()))
+    })
+    .await
+}
+
+#[tauri::command]
 async fn gui_bug_report_status(
     window: tauri::WebviewWindow,
     host: State<'_, SharedHost>,
@@ -1065,6 +1103,7 @@ fn run() -> Result<(), &'static str> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            gui_image_folder,
             post_image::post_image,
             gui_snapshot,
             gui_notification_activation,

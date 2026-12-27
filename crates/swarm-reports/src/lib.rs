@@ -246,7 +246,10 @@ fn save(store: &CredentialStore, state: &State) -> Result<()> {
     Ok(())
 }
 fn report_limit(root: &Path) -> Result<Option<u64>> {
-    let store = CredentialStore::open(&root.join("credentials")).map_err(|_| "REPORT_STORAGE")?;
+    // Reports may be submitted before the runtime first creates the vault.
+    CredentialStore::open(&root.join("credentials")).map_err(|_| "REPORT_STORAGE")?;
+    let store = CredentialStore::open(&root.join("credentials").join("settings"))
+        .map_err(|_| "REPORT_STORAGE")?;
     let Some(bytes) = store
         .get("storage-limits-v1")
         .map_err(|_| "REPORT_STORAGE")?
@@ -393,7 +396,7 @@ mod tests {
         save(&store, &after).unwrap();
         drop(lease);
         assert_eq!(open(root).unwrap().2.pending, after.pending);
-        CredentialStore::open(&root.join("credentials"))
+        CredentialStore::open(&root.join("credentials").join("settings"))
             .unwrap()
             .put("storage-limits-v1", br#"{"report_count":null}"#)
             .unwrap();

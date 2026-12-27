@@ -10,6 +10,7 @@ import PasswordLockPanel from './PasswordLockPanel'
 import GoogleRecoverySettings, { GoogleRecoveryForm } from './GoogleRecovery'
 import AccountManagement from './AccountManagement'
 import Workspace from './Workspace'
+import { ImageAccount, ImageFolders } from './ImageFolders'
 import { useStartupUpdate, useUpdateNotes } from './updates'
 import UpdateSettings from './UpdateSettings'
 import BugReportsPanel from './BugReportsPanel'
@@ -842,7 +843,9 @@ export default function App() {
 
         {view === 'ready' && snapshot?.account && !snapshot.pendingIssue && (
           <section className="dashboard-stack">
+            <ImageAccount.Provider value={snapshot.account.id}>
             <Workspace key={snapshot.account.id} accountId={snapshot.account.id} language={language} onLogout={signOut} onSettings={openSettings} onSessionExpired={refresh} busy={busy} refreshToken={authorizationRefreshToken} serviceState={runtimeTransition || (runtimeStatusLoading ? 'checking' : runtimeStatus?.state || 'unknown')} serviceError={runtimeError} serviceBusy={runtimeStatusLoading} onServiceRefresh={() => void readRuntimeStatus()} availableUpdate={availableUpdate} updateNotes={updateNotes} />
+            </ImageAccount.Provider>
           </section>
         )}
 
@@ -895,6 +898,7 @@ export default function App() {
               <div><dt>{t.roles}</dt><dd id="settings-account-roles">{snapshot.account.role_ids.length ? snapshot.account.role_ids.join(', ') : t.noRoles}</dd></div>
             </dl>
           </section>
+          {settingsTab === 'account' && <ImageFolders key={snapshot.account.id} account={snapshot.account.id} ja={language==='ja'}/>}
           <AccountManagement
             key={`management:${snapshot.account.id}:${authorizationRefreshToken}`}
             language={language}

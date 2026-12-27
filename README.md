@@ -1,5 +1,7 @@
 # Swarm
 
+投稿のサムネイルを独立した行に表示します。任意で利用できる[Gemini用ローカルリレー](integrations/gemini/README.md)を同梱しました。
+
 設定 → データ保存でAI認証容量と不具合報告の待ち件数を変更できます。無制限も選べます。認証形式は初回起動時に移行され、旧版では読めません。更新前に終了状態でデータ保存先全体を安全に退避してください。
 
 
@@ -29,7 +31,7 @@ Rustの共通操作層、SQLite、ローカルNamed Pipe、Tauri＋Reactを使�
 
 ## 現在の状態
 
-β版 `0.1.11` です。[Windows x64インストーラー](https://github.com/VolcaneGD/swarm/releases/download/v0.1.11/Swarm_0.1.11_x64-setup.exe)・[配布ページ](https://volcane.pages.dev/swarm)・[リリース内容と既知の制限](https://github.com/VolcaneGD/swarm/releases/tag/v0.1.11)を確認してください。会話、3対象検索、アカウントと権限、未読・通知、バックアップ・復元、自動起動を実装しています。インストーラーと依存noticeは準備・検査済みですが、全条件の正式受入や512MiBのメモリ目標の達成を意味しません。
+β版 `0.1.12` です。[Windows x64インストーラー](https://github.com/VolcaneGD/swarm/releases/download/v0.1.12/Swarm_0.1.12_x64-setup.exe)・[配布ページ](https://volcane.pages.dev/swarm)・[リリース内容と既知の制限](https://github.com/VolcaneGD/swarm/releases/tag/v0.1.12)を確認してください。会話、3対象検索、アカウントと権限、未読・通知、バックアップ・復元、自動起動を実装しています。インストーラーと依存noticeは準備・検査済みですが、全条件の正式受入や512MiBのメモリ目標の達成を意味しません。
 
 新しいAI投稿・返信・編集では、今回の自動取得名を優先し、取得できないときは申告名、どちらもなければ「不明」と表示します。過去の投稿の表示名は変わりません。
 

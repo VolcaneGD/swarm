@@ -5,6 +5,8 @@
     "targets": ["nsis"],
     "licenseFile": "../../../LICENSE",
     "resources": {
+      "../../../integrations/gemini/relay.ps1": "integrations/gemini/relay.ps1",
+      "../../../integrations/gemini/README.md": "integrations/gemini/README.md",
       "../../../integrations/pi_roam/handoff.py": "integrations/pi_roam/handoff.py",
       "../../../integrations/openbot/settings.py": "integrations/openbot/settings.py",
       "../../../integrations/openbot/reactions.py": "integrations/openbot/reactions.py",

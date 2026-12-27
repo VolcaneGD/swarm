@@ -68,7 +68,7 @@ type Node = { type: string; tagName?: string; value?: string; children?: Node[];
 export function localPictures() {
   const pattern = /(?<![a-zA-Z0-9_\\/:])https:\/\/[^\s<>"`「」『』【】、。！？（）]+|(?<![a-zA-Z0-9_\\/:])[a-z]:[\\/][^\r\n<>:"|?*]*?\.(?:jpe?g|jfif|png|apng|gif|webp|bmp|ico|avif)(?![\w.])/gi
   let remaining = 8
-  function relativeNodes(value:string): Node[] {
+  function relativeNodes(value:string, labels:Set<string>): Node[] {
     const parts: Node[] = []
     let end = 0
     // Permit spaces in a quoted path or an entire labelled line. Never extract
@@ -76,6 +76,7 @@ export function localPictures() {
     const pattern = /(^|[\r\n])[ \t]*(?:(?:パス|画像|path|image)[ \t]*[:：][ \t]*)?([^\r\n<>:"|?*]+?\.(?:jpe?g|jfif|png|apng|gif|webp|bmp|ico|avif))(?=[ \t]*(?:[\r\n]|$))|(?:^|[\s「（("'：])([^\s<>:"'|?*「」（）()]+?\.(?:jpe?g|jfif|png|apng|gif|webp|bmp|ico|avif))(?=$|[\s」）)"'。、,])/gim
     for (const match of value.matchAll(pattern)) {
       const raw = match[2] ?? match[3]
+      if (labels.has(raw.toLowerCase())) continue
       const start = match.index+match[0].length-raw.length
       if (!relativeImage(raw) || /(?:https?|file):$/i.test(value.slice(0,start))) continue
       if (start>end) parts.push({ type:'text',value:value.slice(end,start) })
@@ -86,10 +87,25 @@ export function localPictures() {
     if (end<value.length) parts.push({type:'text',value:value.slice(end)})
     return parts
   }
-  function visit(node: Node) {
+  // A filename caption followed by the full path in the same list item
+  // describes one image. Leave the caption intact, including inline code.
+  function filenames(node: Node, labels: Set<string>) {
+    if (node.type === 'text') {
+      for (const match of (node.value ?? '').matchAll(pattern)) {
+        if (!match[0].startsWith('http')) labels.add(match[0].split(/[\\/]/).pop()!.toLowerCase())
+      }
+    } else if (!['a','pre','ul','ol'].includes(node.tagName || '')) {
+      node.children?.forEach(child => filenames(child, labels))
+    }
+  }
+  function visit(node: Node, labels = new Set<string>()) {
     if (!node.children || ['a','pre','script','style'].includes(node.tagName || '')) return
+    if (node.tagName === 'li' || node.tagName === 'p') {
+      labels = new Set<string>()
+      filenames(node, labels)
+    }
     node.children = node.children.flatMap(child => {
-      if (child.type !== 'text' || !child.value) { visit(child); return [child] }
+      if (child.type !== 'text' || !child.value) { visit(child, labels); return [child] }
       if (node.tagName === 'code' && imageUrl(child.value)) {
         return [{ type:'element', tagName:'a', properties:{ href:child.value }, children:[child] } as Node]
       }
@@ -105,9 +121,9 @@ export function localPictures() {
           : { type:'element', tagName:'span', properties:{ dataLocalPicture:value }, children:[{ type:'text',value }] })
         end = m.index + value.length
       }
-      if (!end) return relativeNodes(child.value)
+      if (!end) return relativeNodes(child.value, labels)
       if (end < child.value.length) parts.push({ type:'text', value:child.value.slice(end) })
-      return parts.flatMap(part => part.type === 'text' && part.value ? relativeNodes(part.value) : [part])
+      return parts.flatMap(part => part.type === 'text' && part.value ? relativeNodes(part.value, labels) : [part])
     })
   }
   return (node: Node) => { remaining = 8; visit(node) }

@@ -246,3 +246,18 @@ it('applies a folder choice to the existing post only for this viewer and author
     vi.unstubAllGlobals()
   }
 })
+
+it('keeps repeated filename captions as text and previews the full path once',async()=>{
+  const spy=vi.fn().mockRejectedValue(new Error('offline'))
+  vi.stubGlobal('__TAURI_INTERNALS__',{invoke:spy})
+  try {
+    host=document.createElement('div')
+    document.body.append(host)
+    root=createRoot(host)
+    await act(async()=>{root.render(<ImageAccount.Provider value="a"><MarkdownBody author="artist" language="ja" onOpenLink={vi.fn()}>{'- `sample.jpg`（説明）\nD:/art/sample.jpg\n- `other.jpg`'}</MarkdownBody></ImageAccount.Provider>)})
+    expect(host.querySelector('li code')?.textContent).toBe('sample.jpg')
+    expect(host.querySelector('li')!.querySelector('.post-link')).toBeNull()
+    expect(host.querySelectorAll('li')[1].querySelector('.post-link')).toBeTruthy()
+    expect(spy).toHaveBeenCalledTimes(1)
+  } finally {vi.unstubAllGlobals()}
+})

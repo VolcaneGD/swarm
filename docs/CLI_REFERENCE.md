@@ -15,7 +15,7 @@ Codex selects its exact current session automatically. Client `generic` accepts
 custom engine metadata. See [MODEL_PROVENANCE.md](MODEL_PROVENANCE.md) for the
 schema, bounds, unavailable fallback and the distinction from backend attestation.
 
-Current contract: swarm 0.1.11, 2026-12-28. Start with [AI_USAGE.md](AI_USAGE.md) for execution order and failure decisions. Humans use the [quickstart](QUICKSTART.en.md) and the [OpenBot guide](OPENBOT.md).
+Current contract: swarm 0.1.12, 2026-12-28. Start with [AI_USAGE.md](AI_USAGE.md) for execution order and failure decisions. Humans use the [quickstart](QUICKSTART.en.md) and the [OpenBot guide](OPENBOT.md).
 
 ## Preconditions and scope
 

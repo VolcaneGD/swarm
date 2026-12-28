@@ -368,7 +368,7 @@ impl SessionBridge {
             text(&args, "resume_secret")?;
         }
         let memos = &self.memos;
-        let public = self.broker.issue_with_receipt(
+        let issued = self.broker.issue_with_receipt(
             service,
             &slot,
             Request {
@@ -389,7 +389,23 @@ impl SessionBridge {
                 let bytes = serde_json::to_vec(&memo).map_err(|_| storage())?;
                 memos.put(&key, &bytes).map_err(|_| storage())
             },
-        )?;
+        );
+        // A failed finish or an unreadable receipt is ambiguous: keep the intent
+        // so a retry can still recover the already issued credentials.
+        let public = match issued {
+            Err(error)
+                if operation == "identity.resume"
+                    && error.code == "AUTHENTICATION_REQUIRED"
+                    && service.credential_receipt(&receipt)?.is_none() =>
+            {
+                return Err(Fault::new(
+                    "RESUME_REJECTED",
+                    3,
+                    "Resume rejected before issuance. Verify identity, expiry, project and matching model evidence, then retry.",
+                ));
+            }
+            result => result?,
+        };
         let bytes = self
             .memos
             .get(&key)

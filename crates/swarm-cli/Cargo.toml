@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 swarm-core = { path = "../swarm-core" }
 swarm-ipc = { path = "../swarm-ipc" }
 swarm-platform = { path = "../swarm-platform" }

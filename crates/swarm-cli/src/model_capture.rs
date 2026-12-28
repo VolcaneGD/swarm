@@ -141,6 +141,7 @@ mod tests {
         let report = [
             json!({"type":"session_meta","payload":{"id":id,"cwd":home.path()}}),
             json!({"type":"turn_context","payload":{"cwd":home.path(),"model":"model-one"}}),
+            json!({"type":"compacted","payload":{"text":"x".repeat(1_825_089)}}),
             json!({"type":"turn_context","payload":{"cwd":home.path(),"model":"model-two"}}),
         ]
         .map(|v| v.to_string())

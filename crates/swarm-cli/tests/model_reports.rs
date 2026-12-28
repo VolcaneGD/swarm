@@ -126,6 +126,38 @@ fn malformed_partial_foreign_and_unsupported_reports_are_sanitized_errors() {
 }
 
 #[test]
+fn codex_streams_past_large_events_without_trusting_their_contents() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.jsonl");
+    let mut out = std::fs::File::create(&path).unwrap();
+    writeln!(
+        out,
+        "{}",
+        json!({"type":"session_meta","payload":{"id":"session","cwd":dir.path()}})
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "{}",
+        json!({"type":"turn_context","payload":{"cwd":dir.path(),"model":"old"}})
+    )
+    .unwrap();
+    let event =
+        json!({"type":"compacted","payload":{"model":"ignored","text":"x".repeat(1024*1024)}})
+            .to_string();
+    for _ in 0..65 {
+        writeln!(out, "{event}").unwrap();
+    }
+    write!(out,"{}",json!({"type":"turn_context","payload":{"model":"latest","cwd":dir.path(),"instructions":"y".repeat(1024*1024)}})).unwrap();
+    let args = parse(&path, "codex", "session", None).unwrap();
+    assert_eq!(args["model_report"]["model_name"], "latest");
+    assert!(args.to_string().len() < 4096);
+    write!(out, "\n{}", &event[..event.len() - 1]).unwrap();
+    assert!(parse(&path, "codex", "session", None).is_err());
+}
+
+#[test]
 fn bounded_reads_reject_oversized_lines_files_and_invalid_utf8() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("report.jsonl");
@@ -137,9 +169,25 @@ fn bounded_reads_reject_oversized_lines_files_and_invalid_utf8() {
         );
     }
     let file = std::fs::File::create(&path).unwrap();
+    file.set_len(512 * 1024 * 1024 + 1).unwrap();
+    assert!(
+        parse(&path, "codex", "session", None)
+            .unwrap_err()
+            .message
+            .contains("512 MiB")
+    );
+    file.set_len(16 * 1024 * 1024 + 1).unwrap();
+    assert!(
+        parse(&path, "codex", "session", None)
+            .unwrap_err()
+            .message
+            .contains("16 MiB")
+    );
     file.set_len(64 * 1024 * 1024 + 1).unwrap();
     assert_eq!(
-        parse(&path, "codex", "session", None).unwrap_err().code,
+        parse(&path, "claude-code", "session", None)
+            .unwrap_err()
+            .code,
         "INVALID_INPUT"
     );
 }

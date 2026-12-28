@@ -10,6 +10,66 @@ use swarm_core::protocol::Fault;
 
 const MAX_REPORT: u64 = 64 * 1024 * 1024;
 const MAX_LINE: u64 = 1024 * 1024;
+// Codex compaction and tool events can be much larger than model metadata.
+// Bound the scan and one reusable record buffer independently.
+const CODEX_REPORT: u64 = 512 * MAX_LINE;
+const CODEX_RECORD: u64 = 16 * MAX_LINE;
+
+#[derive(serde::Deserialize)]
+struct CodexEvent<'a> {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(borrow)]
+    payload: Option<&'a serde_json::value::RawValue>,
+}
+
+#[derive(serde::Deserialize)]
+struct CodexFields<'a> {
+    #[serde(borrow)]
+    id: Option<&'a serde_json::value::RawValue>,
+    #[serde(borrow)]
+    cwd: Option<&'a serde_json::value::RawValue>,
+    #[serde(borrow)]
+    model: Option<&'a serde_json::value::RawValue>,
+}
+
+fn codex_metadata(line: &[u8]) -> Result<Value, Fault> {
+    let text = std::str::from_utf8(line).map_err(|_| invalid_input())?;
+    if !text.trim_start().starts_with('{') {
+        return Err(invalid_input());
+    }
+    let event: CodexEvent = serde_json::from_str(text).map_err(|_| invalid_input())?;
+    if !matches!(event.kind.as_deref(), Some("session_meta" | "turn_context")) {
+        return Ok(json!({}));
+    }
+    let payload = event.payload.ok_or_else(invalid_input)?.get();
+    if !payload.starts_with('{') {
+        return Err(invalid_input());
+    }
+    let fields: CodexFields = serde_json::from_str(payload).map_err(|_| invalid_input())?;
+    let size: usize = [fields.id, fields.cwd, fields.model]
+        .into_iter()
+        .flatten()
+        .map(|v| v.get().len())
+        .sum();
+    if size as u64 > MAX_LINE {
+        return Err(crate::fault(
+            "INVALID_INPUT",
+            2,
+            "Codex metadata exceeds 1 MiB. Supply a session metadata projection.",
+        ));
+    }
+    // Decode only strings used by the selector. An absent/non-string model
+    // clears an older selection rather than resurrecting it.
+    let field = |raw: Option<&serde_json::value::RawValue>| -> Result<Option<String>, Fault> {
+        raw.filter(|v| v.get().starts_with('"'))
+            .map(|v| serde_json::from_str(v.get()).map_err(|_| invalid_input()))
+            .transpose()
+    };
+    Ok(
+        json!({"type":event.kind, "payload":{"id":field(fields.id)?,"cwd":field(fields.cwd)?,"model":field(fields.model)?}}),
+    )
+}
 
 pub(super) fn root(value: &Value) -> Result<String, Fault> {
     let raw = value.as_str().ok_or_else(invalid_input)?;
@@ -57,7 +117,19 @@ pub(super) fn read(
     }
     let file = File::open(path).map_err(|_| invalid_input())?;
     let meta = file.metadata().map_err(|_| invalid_input())?;
-    if !meta.is_file() || meta.len() > MAX_REPORT {
+    let (report_limit, line_limit) = if client == "codex" {
+        (CODEX_REPORT, CODEX_RECORD)
+    } else {
+        (MAX_REPORT, MAX_LINE)
+    };
+    if meta.len() > report_limit && client == "codex" {
+        return Err(crate::fault(
+            "INVALID_INPUT",
+            2,
+            "Codex report exceeds 512 MiB. Supply a session metadata projection.",
+        ));
+    }
+    if !meta.is_file() || meta.len() > report_limit {
         return Err(invalid_input());
     }
     if crate::harness_report::supports(client) {
@@ -121,20 +193,32 @@ pub(super) fn read(
     let mut project_root = None;
     let mut selected = None;
     let mut seen = false;
+    let mut line = Vec::new();
     loop {
-        let mut line = Vec::new();
+        line.clear();
         let count = (&mut reader)
-            .take(MAX_LINE + 1)
+            .take(line_limit.min(report_limit - total) + 1)
             .read_until(b'\n', &mut line)
             .map_err(|_| invalid_input())?;
         if count == 0 {
             break;
         }
         total += count as u64;
-        if count as u64 > MAX_LINE || total > MAX_REPORT {
+        if count as u64 > line_limit || total > report_limit {
+            if client == "codex" {
+                return Err(crate::fault(
+                    "INVALID_INPUT",
+                    2,
+                    "Codex record exceeds 16 MiB or report exceeds 512 MiB. Supply a session metadata projection.",
+                ));
+            }
             return Err(invalid_input());
         }
-        let row: Value = serde_json::from_slice(&line).map_err(|_| invalid_input())?;
+        let row: Value = if client == "codex" {
+            codex_metadata(&line)?
+        } else {
+            serde_json::from_slice(&line).map_err(|_| invalid_input())?
+        };
         if !row.is_object() {
             return Err(invalid_input());
         }

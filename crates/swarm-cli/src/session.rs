@@ -45,7 +45,7 @@ fn conflict() -> swarm_core::protocol::Fault {
     fault(
         "CONFLICT",
         6,
-        "An identity request conflicts for this session alias",
+        "Conflicting identity request. Retry the original operation with its original project and model evidence to resolve the pending request.",
     )
 }
 
@@ -337,9 +337,15 @@ pub(super) fn execute(spec: RequestSpec) -> Result<(String, Value), swarm_core::
         ));
     }
     if !response.ok {
-        return Err(response
+        let error = response
             .error
-            .unwrap_or_else(|| fault("INTERNAL_ERROR", 8, "Request failed")));
+            .unwrap_or_else(|| fault("INTERNAL_ERROR", 8, "Request failed"));
+        // Only an explicit non-issuance acknowledgement cancels a resume.
+        // Never discard on transport failure, older runtime errors or a conflict.
+        if pending.operation == "identity.resume" && error.code == "RESUME_REJECTED" {
+            intents.remove(&spec.alias).map_err(|_| internal_error())?;
+        }
+        return Err(error);
     }
     let data = response
         .data

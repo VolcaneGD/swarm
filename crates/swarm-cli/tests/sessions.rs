@@ -82,7 +82,7 @@ fn actual_cli_starts_and_resumes_without_printing_credentials() {
     assert_eq!(changed.status.code(), Some(6));
     assert_eq!(intents.get("agent").unwrap().unwrap(), pending);
     let path = root.path().to_owned();
-    let server = std::thread::spawn(move || swarm_runtime::serve(&path, Some(6)).unwrap());
+    let server = std::thread::spawn(move || swarm_runtime::serve(&path, Some(10)).unwrap());
     let deadline = Instant::now() + Duration::from_secs(5);
     let name = swarm_runtime::pipe_name(root.path()).unwrap();
     loop {
@@ -130,6 +130,35 @@ fn actual_cli_starts_and_resumes_without_printing_credentials() {
     let id = public["data"]["identity"]["id"].as_str().unwrap();
     assert_eq!(store.get("agent").unwrap().unwrap(), committed);
     let old: Value = serde_json::from_slice(&store.get("agent").unwrap().unwrap()).unwrap();
+    std::fs::write(project_root.path().join("RULES.md"),format!(
+        "~~~swarm-rules\nschema_version: 1\nrules:\n  - id: fixture\n    effect: allow\n    subjects:\n      projects: [{project}]\n    actions: [board.create]\n    when:\n      field: actor.id\n      op: eq\n      value: {id}\n~~~\n"
+    )).unwrap();
+    let check_access = || {
+        let result = run(&["rules", "check", "--operation", "board.create"]);
+        let rule: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(rule["data"]["allowed"], true, "{rule}");
+    };
+    check_access();
+    assert!(run(&["identity", "release"]).status.success());
+    let rejected = run(&[
+        "identity",
+        "resume",
+        "--actor-id",
+        id,
+        "--project-id",
+        &project,
+    ]);
+    assert_eq!(rejected.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&rejected.stdout).contains("RESUME_REJECTED"));
+    assert!(intents.get("agent").unwrap().is_none());
+    assert_eq!(store.get("agent").unwrap().unwrap(), committed);
+    let report = project_root.path().join("session.jsonl");
+    let rows = [
+        json!({"type":"session_meta","payload":{"id":"example","cwd":project_root.path()}}),
+        json!({"type":"compacted","payload":{"summary":"x".repeat(1_825_089)}}),
+        json!({"type":"turn_context","payload":{"model":"Fixture","cwd":project_root.path()}}),
+    ];
+    std::fs::write(&report, rows.map(|v| v.to_string()).join("\n")).unwrap();
     let resumed = run(&[
         "identity",
         "resume",
@@ -137,8 +166,12 @@ fn actual_cli_starts_and_resumes_without_printing_credentials() {
         id,
         "--project-id",
         &project,
-        "--model-name",
-        "Fixture",
+        "--model-client",
+        "codex",
+        "--model-session-id",
+        "example",
+        "--model-report-file",
+        report.to_str().unwrap(),
     ]);
     assert!(
         resumed.status.success(),
@@ -146,6 +179,9 @@ fn actual_cli_starts_and_resumes_without_printing_credentials() {
         String::from_utf8_lossy(&resumed.stderr)
     );
     let new: Value = serde_json::from_slice(&store.get("agent").unwrap().unwrap()).unwrap();
+    assert_eq!(new["id"], id);
+    assert_eq!(new["project_id"], project);
+    check_access();
     assert_ne!(old["session_token"], new["session_token"]);
     assert!(run(&["identity", "status"]).status.success());
     assert!(run(&["board", "list"]).status.success());

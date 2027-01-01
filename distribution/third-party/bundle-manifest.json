@@ -2,8 +2,8 @@
   "schema_version": 1,
   "release_approved": false,
   "lock_hashes": {
-    "cargo": "fe38e97d1bf3559ca1af531220eee54b1b42aa1f2fc7079d9422cd7c8a866448",
-    "npm": "48c7fa6ac498e9e44d87bd7b8c706936de4a5ca02d126e6bcc53b7424b70ca8f"
+    "cargo": "adf1ed65058701792933f5efdef382936e775b86984bb44309c8a6ffaa85c868",
+    "npm": "003864d3f645c51ad433bc21ed1e65868937f3e2f84ec797fbf54bcd95f4b788"
   },
   "notice_index_sha256": "df17b7c52cd23063d42e1fc60e333a0bf8ce85706c2b380972f7adedc632df3a",
   "notice_files": 824,

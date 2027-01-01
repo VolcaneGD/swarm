@@ -995,6 +995,14 @@ impl GuiHost {
             "accountNameHistory":account_names::read(&self.store)}),
         )
     }
+    pub fn openbot_root(&mut self, expected: &str) -> Result<PathBuf, Fault> {
+        let account = &self.snapshot()?["account"];
+        if account["id"].as_str() != Some(expected) || account["is_admin"] != true {
+            return Err(Fault::new("PERMISSION_DENIED", 4, "Administrator access required"));
+        }
+        std::path::absolute(&self.root).map_err(|_| storage())
+    }
+
 
     /// Reports whether the background runtime is available without launching it.
     pub fn runtime_status(&self) -> Result<Value, Fault> {

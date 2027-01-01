@@ -19,6 +19,7 @@ use tauri_plugin_opener::OpenerExt;
 mod launch;
 mod links;
 mod post_image;
+mod openbot;
 mod updates;
 mod window_state;
 
@@ -908,6 +909,7 @@ fn run() -> Result<(), &'static str> {
                 .build(),
         )
         .manage(Arc::new(Mutex::new(host)))
+        .manage(openbot::Selection::default())
         .manage(Arc::new(window_state::WindowTracker::default()))
         .manage(AvailableUpdate::default())
         .on_window_event(|window, event| {
@@ -1112,6 +1114,7 @@ fn run() -> Result<(), &'static str> {
             gui_retention_control,
             gui_backup_control,
             gui_restore_pick,
+            openbot::gui_openbot,
             gui_restore_status,
             gui_restore_prepare,
             gui_restore_clear,

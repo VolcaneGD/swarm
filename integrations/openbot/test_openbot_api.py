@@ -47,6 +47,14 @@ class MockTransport:
 
 
 class OpenBotTests(unittest.TestCase):
+    def test_only_final_model_output_is_forwarded(self):
+        for text, expected in [("<think>unfinished", None), ("<think>note</think> 42", "42"),
+                               ("<think>x</think><think>y", None), ("note</think>42", None)]:
+            transport = MockTransport(pages=[{"messages": [
+                dict(role="bot", botId="bot-7", status="completed", text=text)]}])
+            client = OpenBot("http://localhost", "org", "fixture", transport=transport)
+            self.assertEqual(client.react("bot-7", "question", "request"), expected)
+
     def test_discovery_pages_visible_bots_without_private_details(self):
         pages = iter([{"bots": [{"id": "1", "name": "First", "instructions": "private"}],
                        "nextCursor": "page2"},

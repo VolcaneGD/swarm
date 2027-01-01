@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 import settings
 
@@ -42,6 +43,42 @@ def _hold_settings_lock(path, acquired):
         acquired.set()
         while True:
             time.sleep(1)
+
+
+class DesktopSettingsTests(unittest.TestCase):
+    def test_cli_and_desktop_share_one_revision(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "openbot.json"
+            config = dict(valid_config(), data_dir=root, executable=str(Path(root) / "swarm.exe"))
+            path.write_text(json.dumps(config), encoding="utf-8")
+            loaded = settings.gui_settings(path, {"action": "load", "root": root})
+            self.assertNotIn("executable", loaded["draft"])
+            request = dict(loaded, root=root, action="save")
+            request["draft"]["agents"][0].update(tickets=0, source="human", enabled=True)
+            updated = settings.gui_settings(path, request)
+            self.assertEqual(settings.load_config(path)["agents"], updated["draft"]["agents"])
+            self.assertEqual(settings.main(["--config", str(path), "tickets", "bot-one", "unlimited"]), 0)
+            with self.assertRaisesRegex(settings.ConfigError, "stale"):
+                settings.gui_settings(path, dict(request, revision=updated["revision"]))
+            self.assertIsNone(settings.load_config(path)["agents"][0]["tickets"])
+            with self.assertRaisesRegex(settings.ConfigError, "different_data_dir"):
+                settings.gui_settings(path, {"action": "load", "root": str(Path(root) / "other")})
+
+    def test_discovery_only_uses_dedicated_token_and_loopback(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(settings, "OpenBot") as api:
+            path = Path(root) / "openbot.json"
+            request = dict(root=root, action="discover", endpoint="http://localhost:8765", organization="org")
+            with patch.dict(settings.os.environ, {}, clear=True):
+                with self.assertRaisesRegex(settings.ConfigError, "missing_token"):
+                    settings.gui_settings(path, request)
+            with patch.dict(settings.os.environ, SWARM_OPENBOT_TOKEN="test"):
+                with self.assertRaises(settings.ConfigError):
+                    settings.gui_settings(path, dict(request, endpoint="https://example.org"))
+                api.return_value.list_bots.return_value = [{"bot_id": "A", "name": "Local"}]
+                result = settings.gui_settings(path, request)
+                api.assert_called_once_with(request["endpoint"], "org", "test")
+                self.assertEqual(result, {"bots": [{"bot_id": "A", "name": "Local"}]})
+            self.assertFalse(path.exists())
 
 
 class ConfigValidationTests(unittest.TestCase):
@@ -208,6 +245,18 @@ class SettingsCliTests(unittest.TestCase):
                 if worker.is_alive():
                     worker.terminate()
                     worker.join(10)
+
+
+    def test_status_tracks_live_worker_not_stale_file(self):
+        from reactions import exclusive_worker
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "openbot.json"
+            def read():
+                return settings.gui_settings(path, dict(action="load", root=temp))
+            self.assertTrue(read()["paused"])
+            with exclusive_worker(Path(str(path) + ".worker.lock")):
+                self.assertTrue(read()["status"]["worker"])
+            self.assertFalse(read()["status"]["worker"])
 
 
 if __name__ == "__main__":

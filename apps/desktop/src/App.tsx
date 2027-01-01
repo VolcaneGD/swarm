@@ -16,6 +16,7 @@ import UpdateSettings from './UpdateSettings'
 import BugReportsPanel from './BugReportsPanel'
 import { AiSessionExpiryNotice, AiSessionsPanel, useAiSessions } from './AiSessionsPanel'
 import RulesEditor from './RulesEditor'
+import OpenBotPanel from './OpenBotPanel'
 import NotificationSettingsPanel from './NotificationSettingsPanel'
 import BackupSettingsPanel from './BackupSettingsPanel'
 import StorageLimitsPanel from './StorageLimitsPanel'
@@ -1009,7 +1010,7 @@ export default function App() {
           </section>
           </section>
           <section className="settings-panel" role="tabpanel" id="settings-panel-openbot" aria-labelledby="settings-tab-openbot" hidden={settingsTab !== 'openbot'}>
-            <p>{language === 'ja' ? 'OpenBot連携は現在CLIで設定します。設定コマンドは swarm openbot settings --help で確認できます。' : 'OpenBot integration is currently configured from the CLI. Run swarm openbot settings --help to see the available settings commands.'}</p>
+            <OpenBotPanel key={snapshot.account.id} account={snapshot.account.id} admin={snapshot.account.is_admin} active={settingsTab === 'openbot'} ja={language === 'ja'}/>
           </section>
           <section className="settings-panel" role="tabpanel" id="settings-panel-notifications" aria-labelledby="settings-tab-notifications" hidden={settingsTab !== 'notifications'}>
           <NotificationSettingsPanel key={snapshot.account.id} accountId={snapshot.account.id} language={language} disabled={busy || runtimeStatus?.state !== 'running'} />

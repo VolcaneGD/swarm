@@ -1,0 +1,43 @@
+.ob, .ob fieldset, .ob section, .ob-grid, .ob label {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ob-bar, .ob-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ob-bar { position: sticky; top: -2px; background: var(--surface); z-index: 1; padding-block: 4px 8px; border-bottom: 1px solid var(--line); }
+.ob-bar strong, .ob-line > span { flex: 1; min-width: 80px; }
+.ob .button { min-height: 32px; padding: 4px 12px; }
+.ob section { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.ob-grid { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.ob label { gap: 8px; font-size: 12px; }
+.ob input:not([type=checkbox]), .ob select {
+  width: 100%; min-width: 0; min-height: 34px; border-radius: 6px; border: 1px solid var(--line);
+  color: var(--ink); background: var(--surface); font: inherit; padding: 6px 8px;
+}
+.ob input[type=checkbox] { accent-color: var(--accent); margin: 0; width: 16px; height: 16px; }
+.ob label:has([type=checkbox]) { display: flex; align-items: center; cursor: pointer; min-height: 34px; }
+.ob-grid .ob-line { align-items: flex-end; gap: 16px; }
+.ob-grid .ob-line label:first-child { flex: 1; min-width: 95px; }
+.ob input:disabled { opacity: .55; }
+.ob summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 12px; }
+.ob details[open] > * + *, .ob fieldset > div > .ob-line { margin-top: 12px; }
+.ob p, .ob code, .ob-line > span, .ob [role=note] { margin: 0; font-size: 12px; line-height: 1.55; }
+.ob [role=note] { padding: 8px; background: var(--accent-wash); }
+.ob code { user-select: text; }
+.ob :is(input, select, button, summary) { scroll-margin-top: 80px; }
+
+.ob .ob-guide { background: var(--accent-wash); border-radius: 8px; padding: 12px 14px; }
+.ob-guide ol { padding-inline-start: 20px; margin-bottom: 0; line-height: 1.65; }
+.ob-guide li + li { margin-top: 8px; }
+.ob .ob-master { font-weight: 600; font-size: 14px; }
+.ob-master small { margin-inline-start: auto; color: var(--accent); }
+.ob-health { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.ob-health dt { font-size: 12px; }
+.ob-health dd { margin: 4px 0 0; font-weight: 600; }
+.ob-install { border-top: 1px solid var(--line); padding: 14px 0; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.ob-install a { color:var(--accent); text-underline-offset:3px; }

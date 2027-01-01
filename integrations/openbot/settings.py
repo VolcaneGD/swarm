@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import ipaddress
 import json
 import os
@@ -77,7 +78,9 @@ def validate_config(config: Any) -> dict[str, Any]:
     """Validate and return a config mapping, rejecting unknown fields and secrets."""
     if not isinstance(config, dict):
         raise ConfigError("configuration root must be a JSON object")
-    unknown = set(config) - _TOP_LEVEL_FIELDS
+    if type(config.get("paused", False)) is not bool:
+        raise ConfigError("paused must be a boolean")
+    unknown = set(config) - _TOP_LEVEL_FIELDS - {"paused"}
     missing = _TOP_LEVEL_FIELDS - set(config)
     if missing:
         raise ConfigError(f"configuration is missing required fields: {', '.join(sorted(missing))}")
@@ -287,10 +290,92 @@ def _agent(config: dict[str, Any], bot_id: str) -> dict[str, Any]:
     raise ConfigError(f"unknown bot_id: {bot_id}")
 
 
+def _revision(config):
+    return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+
+
+def local_status(path, config):
+    """Inspect local files and the worker lock without probing a network or reading secrets."""
+    candidates = [Path(os.environ[key]) / relative for key, relative in (
+        ("LOCALAPPDATA", "Programs/OpenBot/OpenBot.exe"),
+        ("ProgramFiles", "OpenBot/OpenBot.exe"),
+        ("ProgramFiles(x86)", "OpenBot/OpenBot.exe")) if os.environ.get(key)]
+    worker = False
+    lock = Path(str(path) + ".worker.lock")
+    if lock.exists():
+        try:
+            with lock.open("rb") as f:
+                if os.name == "nt":
+                    import msvcrt
+                    try:
+                        msvcrt.locking(f.fileno(), msvcrt.LK_NBRLCK, 1)
+                    except OSError:
+                        worker = True
+                else:
+                    import fcntl
+                    try:
+                        fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        worker = True
+        except OSError:
+            worker = None
+    return {"installed": any(p.is_file() for p in candidates),
+            "worker": worker, "python": f"{sys.version_info.major}.{sys.version_info.minor}",
+            "token": bool(os.environ.get("SWARM_OPENBOT_TOKEN", "").strip())
+                     if config["token_env"] == "SWARM_OPENBOT_TOKEN" else None}
+
+
+def gui_settings(path: Path, request: dict) -> dict:
+    """Use the CLI lock, validator and ticket ledger location for desktop edits."""
+    root = Path(request["root"])
+    action = request["action"]
+    existing = load_config(path) if path.exists() else None
+    if existing and Path(existing["data_dir"]).resolve() != root.resolve():
+        raise ConfigError("different_data_dir")
+    if action == "discover":
+        # Only send the dedicated credential, never a renderer-selected env variable.
+        if existing and existing["token_env"] != "SWARM_OPENBOT_TOKEN":
+            raise ConfigError("custom_token")
+        token = os.environ.get("SWARM_OPENBOT_TOKEN")
+        if not token:
+            raise ConfigError("missing_token")
+        endpoint = _loopback_endpoint(request["endpoint"])
+        org = _nonempty_string(request["organization"], "organization")
+        return {"bots": OpenBot(endpoint, org, token).list_bots()}
+    if action == "save":
+        def replace(current):
+            if existing and _revision(current) != request["revision"]:
+                raise ConfigError("stale")
+            draft = request["draft"]
+            if "paused" in request:
+                current["paused"] = request["paused"]
+            for key in ("endpoint", "organization", "project", "thread", "agents"):
+                current[key] = draft[key]
+            if not existing:
+                current.update(executable=request["cli"], data_dir=str(root))
+            validate_config(current)
+            if any(a["tickets"] is not None and a["tickets"] > 2**53 - 1 for a in current["agents"]):
+                raise ConfigError("ticket_range")
+
+        if bool(existing) != bool(request["revision"]):
+            raise ConfigError("stale")
+        existing = _update(path, replace, create=existing is None)
+    elif action != "load":
+        raise ConfigError("invalid_action")
+    config = existing or dict(_template(), project="", thread="", organization="", agents=[])
+    if any(a["tickets"] is not None and a["tickets"] > 2**53 - 1 for a in config["agents"]):
+        raise ConfigError("ticket_range")
+    return {"path": str(path), "revision": _revision(existing) if existing else None,
+            "token_env": config["token_env"],
+            "paused": config.get("paused", existing is None), "status": local_status(path, config),
+            "draft": {k: config[k] for k in ("endpoint", "organization", "project", "thread", "agents")}}
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Configure the local Swarm OpenBot bridge")
     parser.add_argument("--config", required=True, help="path to the OpenBot JSON settings file")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("gui", help="desktop settings bridge (JSON on stdin)")
     commands.add_parser("init", help="create a disabled starter configuration")
     commands.add_parser("list", help="list configured bots")
     commands.add_parser("discover", help="list Bots visible to your local OpenBot API key")
@@ -310,6 +395,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     path = Path(args.config).expanduser()
+    if args.command == "gui":
+        try:
+            result = gui_settings(path, json.load(sys.stdin))
+        except ConfigError as exc:
+            code = str(exc)
+            result = {"error": code if code in {"stale", "different_data_dir", "missing_token", "ticket_range"} else "invalid"}
+        except OpenBotError as exc:
+            result = {"error": "denied" if str(exc) in ("OpenBot returned HTTP 401", "OpenBot returned HTTP 403") else "offline"}
+        except (ValueError, KeyError, TypeError, OSError):
+            result = {"error": "invalid"}
+        print(json.dumps(result))
+        return 0
     try:
         if args.command == "init":
             config = _update(path, lambda _: None, create=True)

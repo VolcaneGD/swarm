@@ -3935,7 +3935,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "swarm-adapter"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "rusqlite",
  "serde",
@@ -3948,7 +3948,7 @@ dependencies = [
 
 [[package]]
 name = "swarm-cli"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "rusqlite",
  "rustls",
@@ -3966,7 +3966,7 @@ dependencies = [
 
 [[package]]
 name = "swarm-core"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "argon2",
  "chrono",
@@ -3983,7 +3983,7 @@ dependencies = [
 
 [[package]]
 name = "swarm-desktop"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "rustls",
  "serde_json",
@@ -4001,7 +4001,7 @@ dependencies = [
 
 [[package]]
 name = "swarm-gui-host"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "base64 0.22.1",
  "reqwest 0.12.28",
@@ -4021,7 +4021,7 @@ dependencies = [
 
 [[package]]
 name = "swarm-ipc"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "serde",
  "serde_json",
@@ -4030,7 +4030,7 @@ dependencies = [
 
 [[package]]
 name = "swarm-platform"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "serde_json",
  "sha2",
@@ -4043,7 +4043,7 @@ dependencies = [
 
 [[package]]
 name = "swarm-reports"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -4057,7 +4057,7 @@ dependencies = [
 
 [[package]]
 name = "swarm-runtime"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "rusqlite",
  "serde",

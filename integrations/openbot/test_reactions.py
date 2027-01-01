@@ -97,6 +97,14 @@ class LoopTest(unittest.TestCase):
         self.assertEqual(len(self.board.posts), 3)
         self.assertEqual(self.calls, ["a"])
 
+    def test_global_pause_prevents_calls_and_preserves_agent(self):
+        worker = Worker(self.db, self.board.client)
+        self.cfg["paused"] = True
+        self.board.publish("owner", "human", "question")
+        worker.tick(self.cfg, self.agent_a)
+        self.assertEqual(self.db.execute("SELECT spent FROM streams").fetchone()[0], 0)
+        self.assertTrue(self.agent_a["enabled"])
+
     def test_disabled_agent_drops_pending_and_restarts_at_head(self):
         self.board.publish("owner", "human", "Question")
         self.worker.tick(self.cfg, self.agent_a)

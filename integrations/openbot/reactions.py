@@ -67,7 +67,7 @@ class Worker:
         with db:
             db.execute("INSERT OR IGNORE INTO streams(id) VALUES (?)", (key,))
         row = db.execute("SELECT * FROM streams WHERE id=?", (key,)).fetchone()
-        if not agent["enabled"]:
+        if cfg.get("paused", False) or not agent["enabled"]:
             with db:
                 db.execute("""UPDATE streams SET cursor=NULL, pending_no=NULL, answer=NULL,
                               request=NULL, rules_hash=NULL, outcome='disabled' WHERE id=?""", (key,))

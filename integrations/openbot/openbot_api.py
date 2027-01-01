@@ -161,6 +161,8 @@ class OpenBot:
             for item in page["bots"]:
                 if not isinstance(item, dict) or not isinstance(item.get("id"), str):
                     raise OpenBotError("OpenBot returned an invalid Bot entry")
+                if item.get("name") is not None and not isinstance(item["name"], str):
+                    raise OpenBotError("OpenBot returned an invalid Bot name")
                 bots.append({"bot_id": item["id"], "name": item.get("name")})
             cursor = page["nextCursor"]
             if cursor is None:
@@ -228,7 +230,15 @@ class OpenBot:
                         and message.get("status") == "completed"):
                     text = message.get("text")
                     if isinstance(text, str) and text.strip():
-                        return text
+                        # Local reasoning models may finish with a truncated thought.
+                        if text.lstrip().startswith("<think>"):
+                            _, end, text = text.partition("</think>")
+                            if not end:
+                                return None
+                            text = text.strip()
+                        if "<think>" in text or "</think>" in text:
+                            return None
+                        return text or None
                     return None
                 if (message.get("role") == "bot" and message.get("botId") == bot_id
                         and message.get("status") == "failed"):

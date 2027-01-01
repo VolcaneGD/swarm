@@ -5,13 +5,13 @@ import type { RulesSubject } from './types'
 import './openbot.css'
 
 
-type Bot = { bot_id: string; name: string }
+type Bot = { read_only?: boolean; bot_id: string; name: string }
 type Agent = Omit<Bot, 'name'> & {
   model: string; session: string; actor: string
   enabled: boolean; source: 'both' | 'human' | 'ai'; tickets: number | null
 }
 type Draft = { endpoint: string; organization: string; project: string; thread: string; agents: Agent[] }
-type Config = { paused?: boolean; status?: { installed: boolean; python: string; worker: boolean | null; token: boolean | null }; draft: Draft; path: string; revision: string | null; token_env: string }
+type Config = { paused?: boolean; status?: { hub?: boolean; installed: boolean; python: string; worker: boolean | null; token: boolean | null }; draft: Draft; path: string; revision: string | null; token_env: string }
 type Action = 'load' | 'pick' | 'default' | 'save' | 'discover'
 
 function request(account: string, action: Action, config?: Config) {
@@ -36,12 +36,14 @@ export default function OpenBotPanel({ account, active, ja, admin = true }: { ad
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([])
   const [subjects, setSubjects] = useState<RulesSubject[] | null>()
   const d = config?.draft
+  const hub = d?.endpoint === 'openbot-hub://local'
+  const [apiTarget, setApiTarget] = useState({endpoint: 'http://127.0.0.1:8765', organization: ''})
   const [checked, setChecked] = useState('')
   const errors: Record<string, string> = {
     denied: t('認証に失敗しました。APIキー、組織IDとBot一覧の閲覧権限を確認してください。','Access denied. Check the API key, organization and list permission.'),
     link: t('公式ページを開けません。下のURLをブラウザで開いてください。','Open the URL below in your browser.'),
     missing_token: t('環境変数 SWARM_OPENBOT_TOKEN を設定し、Swarmを再起動してください。', 'Set SWARM_OPENBOT_TOKEN and restart Swarm.'),
-    offline: t('Bot一覧を取得できません。接続先、組織と一覧の閲覧権限を確認してください。', 'Check the endpoint, organization and Bot list permission.'),
+    offline: hub ? t('OpenBot、Node.jsとLocal scriptsの設定を確認してください。','Check OpenBot, Node.js and Local scripts access.') : t('Bot一覧を取得できません。接続先、組織と一覧の閲覧権限を確認してください。', 'Check the endpoint, organization and Bot list permission.'),
     stale: t('設定が変更されています。再読込してから編集してください。', 'Settings changed. Reload before editing.'),
     different_data_dir: t('別のSwarmデータ用の設定です。', 'This file belongs to another Swarm data directory.'),
     ticket_range: t('チケット数が大きすぎます。CLIで調整してください。', 'Ticket limit too large. Adjust it in the CLI.'),
@@ -109,14 +111,15 @@ export default function OpenBotPanel({ account, active, ja, admin = true }: { ad
     {button(t('既存のJSONを開く', 'Open JSON'), () => void run('pick'), dirty)}
     {button(t('標準の設定に戻る', 'Open default file'), () => void run('default'), dirty)}
   </>
-  const url = 'https://github.com/CopilotKit/OpenBot'
+  const url = hub ? 'https://github.com/openbot-hub/openbot' : 'https://github.com/CopilotKit/OpenBot'
   const status = config?.status
   const instructions = <details className="ob-guide">
     <summary>{t('OpenBot連携ガイド','OpenBot setup guide')}</summary>
+    <p>{t('openbot-hub版は「接続方式」で公式CLIを選択します。Node.jsとOpenBotを標準の場所に導入し、専用エージェントのLocal scriptsを一覧確認はView only、実行時はFullにします。モデルと料金はOpenBot側で確認してください。APIキーと組織IDは使用しません。','For openbot-hub, install Node.js and OpenBot in their default locations. Choose the CLI and grant Local scripts access to a dedicated agent (View only to list, Full to run). Check its model and costs. No API key or organization ID is used.')}</p>
     <ol>
       <li><strong>{t('準備','Prerequisites')}</strong>{t('　OpenBotとPython 3.10以上を導入し、OpenBotでモデルを割り当てたBotを作成します。推論先や料金はBotの設定に従います。',' — Install OpenBot and Python 3.10+, then create a Bot with a model. Check its provider and pricing.')}</li>
-      <li><strong>{t('認証','Authentication')}</strong>{t('　Bot一覧の閲覧と会話の作成・送受信が可能なキーを環境変数 SWARM_OPENBOT_TOKEN に設定し、Swarmを再起動します。キーを入力欄やJSONに貼らないでください。',' — Set SWARM_OPENBOT_TOKEN to a key with Bot list and conversation access, then restart Swarm. Never put the key in this form or JSON.')}</li>
-      <li><strong>{t('接続確認','Connection')}</strong>{t('　OpenBot API v2対応のローカルURL（/api/v2より前まで）と組織IDを入力し、接続テストでBot一覧を取得します。一覧の取得だけでは返信の可否は分かりません。',' — Enter the local OpenBot base URL (before /api/v2) and organization ID. Test the connection to list Bots. This does not test sending.')}</li>
+      <li><strong>{t('API v2の認証','API v2 authentication')}</strong>{t('　Bot一覧の閲覧と会話の作成・送受信が可能なキーを環境変数 SWARM_OPENBOT_TOKEN に設定し、Swarmを再起動します。キーを入力欄やJSONに貼らないでください。',' — Set SWARM_OPENBOT_TOKEN to a key with Bot list and conversation access, then restart Swarm. Never put the key in this form or JSON.')}</li>
+      <li><strong>{t('API v2の接続確認','API v2 connection')}</strong>{t('　OpenBot API v2対応のローカルURL（/api/v2より前まで）と組織IDを入力し、接続テストでBot一覧を取得します。一覧の取得だけでは返信の可否は分かりません。',' — Enter the local OpenBot base URL (before /api/v2) and organization ID. Test the connection to list Bots. This does not test sending.')}</li>
       <li><strong>{t('返信先','Destination')}</strong>{t('　プロジェクトとスレッドを指定し、Botごとに専用のAIセッションを選びます。モデル名と別名を照合し「権限・ルール」で説明・投稿の閲覧と返信を許可してください。',' — Choose a project and thread. Match each Bot to a dedicated Swarm AI session, alias and model. Allow reading the thread and replying in Permissions & rules.')}</li>
       <li><strong>{t('試運転','First run')}</strong>{t('　まず通知元を「人間のみ」、上限を1枚にします。対象Botの通知と連携を有効にして保存し、下のコマンドでワーカーを起動してから新規投稿で試します。',' — Start with Humans only and one ticket. Enable the Bot and integration, save and run the worker command below before posting a new message.')}</li>
       <li><strong>{t('停止・再開','Pause and resume')}</strong>{t('　連携を無効にして保存すると次の巡回から全Botを停止します。処理中の返信は完了する場合があります。個別設定と使用済み枚数は保持されます。',' — Disable and save to pause all Bots from the next poll. In-flight replies may finish. Per-Bot settings and spent tickets are retained.')}</li>
@@ -144,28 +147,43 @@ export default function OpenBotPanel({ account, active, ja, admin = true }: { ad
           setConfig({...config, paused: !e.target.checked}); setDirty(true); setSaved(false); setError('')
         }}/>{t('OpenBot連携','OpenBot integration')} · {config.paused ? t('無効','Disabled') : t('有効','Enabled')}
           {dirty && <small>{t('未保存','Unsaved')}</small>}</label>
+        <label>{t('接続方式','Connection method')}
+          <select value={hub?'hub':'api'} onChange={e=>{
+            const useHub=e.target.value==='hub'
+            if(useHub) setApiTarget({endpoint:d.endpoint,organization:d.organization})
+            change({...useHub ? {endpoint:'openbot-hub://local',organization:'local'} : apiTarget,
+              agents:d.agents.map(a=>({...a,enabled:false}))})
+            setConnection(true)
+          }}>
+            <option value="api">CopilotKit OpenBot · API v2</option>
+            <option value="hub">openbot-hub · {t('公式CLI','Official CLI')}</option>
+          </select>
+        </label>
+        <small>{t('方式の変更時は全Botの通知をオフにします。IDとチケット残数を確認してから再度有効にしてください。','Switching methods disables all Bots. Check IDs and ticket counts before enabling again.')}</small>
+        {hub && <label><input type="checkbox" checked={d.organization==='fresh'} onChange={e=>change({organization:e.target.checked?'fresh':'local'})}/>
+          {t('投稿ごとに専用エージェントの新しいチャットを開始（会話の文脈を引き継ぎません）','Start a new chat on the dedicated agent for each post (no previous chat context)')}</label>}
         <dl className="ob-health">
           <div><dt>OpenBot</dt><dd>{status?.installed ? t('導入済み','Installed') : t('標準の場所で未検出','Not found in standard locations')}</dd></div>
           <div><dt>Python</dt><dd>{status?.python ?? '—'}</dd></div>
-          <div><dt>{t('APIキー','API key')}</dt><dd>{status?.token == null ? t('未確認','Unchecked') : status.token ? t('設定済み','Configured') : t('未設定','Missing')}</dd></div>
-          <div><dt>{t('API接続','API connection')}</dt><dd aria-live="polite">{bots ? t('一覧取得成功','Connected')+' · '+checked : error==='denied' ? t('認証拒否','Denied') : error==='offline' ? t('取得失敗','Failed') : t('未確認','Not tested')}</dd></div>
+          {hub ? <div><dt>Node.js + CLI</dt><dd>{status?.hub?t('検出','Detected'):t('未検出','Not detected')}</dd></div> : <div><dt>{t('APIキー','API key')}</dt><dd>{status?.token == null ? t('未確認','Unchecked') : status.token ? t('設定済み','Configured') : t('未設定','Missing')}</dd></div>}
+          <div><dt>{hub?t('CLI接続','CLI connection'):t('API接続','API connection')}</dt><dd aria-live="polite">{bots ? t('一覧取得成功','Connected')+' · '+checked : error==='denied' ? t('認証拒否','Denied') : error==='offline' ? t('取得失敗','Failed') : t('未確認','Not tested')}</dd></div>
           <div><dt>{t('返信ワーカー','Reply worker')}</dt><dd>{status?.worker == null ? t('未確認','Unknown') : status.worker ? t('稼働中','Running') : t('停止中','Stopped')}</dd></div>
           <div><dt>{t('通知ONのBot','Notifications on')}</dt><dd>{d.agents.filter(a => a.enabled).length} / {d.agents.length}</dd></div>
         </dl>
-        {button(t('接続テスト・Bot一覧を取得','Test connection and fetch Bots'), () => void run('discover'), !d.organization.trim() || !d.endpoint.trim() || config.token_env !== 'SWARM_OPENBOT_TOKEN')}
-        <p>{t('導入状況とワーカーは読込・保存時に確認。API接続はテスト時点の結果です。','Installation and worker status update on load or save. API results reflect the last test.')}</p>
+        {button(t('接続テスト・Bot一覧を取得','Test connection and fetch Bots'), () => void run('discover'), !d.organization.trim() || !d.endpoint.trim() || (!hub && config.token_env !== 'SWARM_OPENBOT_TOKEN'))}
+        <p>{t('導入状況とワーカーは読込・保存時に確認。接続結果はテスト時点の結果です。','Installation and worker status update on load or save. Connection results reflect the last test.')}</p>
         <details open={connection} onToggle={e => setConnection(e.currentTarget.open)}>
           <summary>{t('接続先と設定ファイル', 'Connection and settings file')} · {d.organization || t('未設定', 'Not configured')}</summary>
           <p>{config.path}</p>
           <div className="ob-line">{files}</div>
           <div className="ob-grid">
-            {(['endpoint', 'organization', 'project', 'thread'] as const).map((key, i) =>
+            {(['endpoint', 'organization', 'project', 'thread'] as const).map((key, i) => hub && i < 2 ? null :
               <label key={key}>{[t('接続先URL', 'Endpoint URL'), t('組織ID', 'Organization ID'), t('プロジェクトID', 'Project ID'), t('スレッドID', 'Thread ID')][i]}
                 <input required pattern=".*\S.*" list={key === 'project' ? 'ob-projects' : undefined} value={d[key]} onChange={e => change({ [key]: e.target.value })}/>
               </label>)}
           </div>
           <datalist id="ob-projects">{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</datalist>
-          <p>{t('認証用の環境変数', 'Token environment variable')} · {config.token_env}</p>
+          {!hub && <p>{t('認証用の環境変数', 'Token environment variable')} · {config.token_env}</p>}
         </details>
         {subjects === null && <p>{t('セッションを取得できません。プロジェクトIDを確認してください。', 'Cannot list sessions. Check the project ID.')}</p>}
         {subjects && <details open={!d.agents.length || undefined}>
@@ -239,14 +257,14 @@ export default function OpenBotPanel({ account, active, ja, admin = true }: { ad
 
           {button(t('手入力で追加', 'Add manually'), () => add())}
         </div>
-        {config.token_env !== 'SWARM_OPENBOT_TOKEN' && <p>{t('一覧取得には標準の環境変数 SWARM_OPENBOT_TOKEN が必要です。手入力で追加できます。', 'Discovery requires SWARM_OPENBOT_TOKEN. You can add agents manually.')}</p>}
+        {(!hub && config.token_env !== 'SWARM_OPENBOT_TOKEN') && <p>{t('一覧取得には標準の環境変数 SWARM_OPENBOT_TOKEN が必要です。手入力で追加できます。', 'Discovery requires SWARM_OPENBOT_TOKEN. You can add agents manually.')}</p>}
         {bots && <div>
           <datalist id="ob-bots">{bots.map(b => <option key={b.bot_id} value={b.bot_id}>{b.name}</option>)}</datalist>
           <strong>{t('閲覧可能なBot', 'Visible Bots')} {bots.length}</strong>
           {bots.map(b => {
             const linked = d.agents.some(a => a.bot_id === b.bot_id)
             return <div className="ob-line" key={b.bot_id}><span>{b.name} · {b.bot_id}</span>
-              {button(linked ? t('登録済み', 'Registered') : t('追加', 'Add'), () => add(b.bot_id), linked)}</div>
+              {button(b.read_only?t('閲覧のみ','View only'):linked ? t('登録済み', 'Registered') : t('追加', 'Add'), () => add(b.bot_id), linked || !!b.read_only)}</div>
           })}
         </div>}
         <p>{t('チケットは使用済みを含む累計上限です。保存だけでは自動返信は開始されません。', 'Limits include spent tickets. Saving does not start automatic replies.')}</p>

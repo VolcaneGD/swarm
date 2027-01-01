@@ -11,7 +11,7 @@ import sys
 import time
 import uuid
 
-from openbot_api import OpenBot, OpenBotError
+from openbot_api import OpenBot, OpenBotError, HubCLI, HUB_ENDPOINT
 from settings import load_config
 from swarm_client import SwarmClient
 
@@ -42,7 +42,8 @@ def digest(parts):
 
 def stream_key(cfg, agent):
     return digest([os.path.normcase(os.path.realpath(cfg["data_dir"])), cfg["project"],
-                   cfg["thread"], cfg["endpoint"], cfg["organization"], agent["bot_id"],
+                   cfg["thread"], cfg["endpoint"],
+                   "local" if cfg["endpoint"] == HUB_ENDPOINT else cfg["organization"], agent["bot_id"],
                    agent["actor"], agent["model"]])
 
 
@@ -96,10 +97,13 @@ class Worker:
                     db.execute("UPDATE streams SET cursor=? WHERE id=?", (no, key))
                 continue
             rules = client.rules()
-            token = os.environ.get(cfg["token_env"])
-            if not token:
-                raise RuntimeError("OpenBot token environment variable is unset")
-            bot = self.bot_factory(cfg["endpoint"], cfg["organization"], token)
+            if cfg["endpoint"] == HUB_ENDPOINT:
+                bot = HubCLI(fresh=cfg["organization"] == "fresh")
+            else:
+                token = os.environ.get(cfg["token_env"])
+                if not token:
+                    raise RuntimeError("OpenBot token environment variable is unset")
+                bot = self.bot_factory(cfg["endpoint"], cfg["organization"], token)
             request = "swarm-" + uuid.uuid4().hex
             prompt = ("You are invited to reply in this Swarm thread. Follow its current rules. "
                       "Return the plain text to post, or an empty answer to skip.\n" +

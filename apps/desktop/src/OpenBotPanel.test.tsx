@@ -76,3 +76,37 @@ it('distinguishes the installed app from a rejected API key and restricts setup 
     vi.unstubAllGlobals()
   }
 })
+
+it('selects openbot-hub without an API key and saves fresh chat mode', async () => {
+  const draft = { endpoint:'http://localhost:8765', organization:'org', project:'P', thread:'T',
+    agents:[{bot_id:'A', model:'M', actor:'a', session:'s', enabled:true, tickets:1, source:'human'}] }
+  const config = { draft, token_env:'SWARM_OPENBOT_TOKEN', revision:'r1', path:'config.json' }
+  vi.mocked(invoke).mockReset().mockResolvedValueOnce(config)
+    .mockResolvedValueOnce({bots:[{bot_id:'view', name:'Reader', read_only:true}]})
+    .mockResolvedValueOnce(config)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<OpenBotPanel active ja account="admin" />))
+    const mode = host.querySelector<HTMLSelectElement>('option[value=hub]')!.parentElement as HTMLSelectElement
+    await act(async () => {
+      mode.value = 'hub'
+      mode.dispatchEvent(new Event('change', { bubbles:true }))
+    })
+    expect(host.querySelector('footer a')?.getAttribute('href')).toBe('https://github.com/openbot-hub/openbot')
+    const test = Array.from(host.querySelectorAll('button')).find(b => b.textContent?.includes('接続テスト'))!
+    await act(async () => test.click())
+    expect(Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='閲覧のみ')?.disabled).toBe(true)
+    const fresh = Array.from(host.querySelectorAll('label')).find(l=>l.textContent?.includes('新しいチャット'))!
+    await act(async () => fresh.querySelector('input')!.click())
+    await act(async () => host.querySelector<HTMLButtonElement>('button.button-primary')!.click())
+    expect(invoke).toHaveBeenLastCalledWith('gui_openbot',expect.objectContaining({args:expect.objectContaining({
+      action:'save',draft:{...draft,endpoint:'openbot-hub://local',organization:'fresh',agents:[{...draft.agents[0],enabled:false}]}
+    })}))
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})

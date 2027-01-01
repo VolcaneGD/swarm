@@ -14,7 +14,7 @@ import tempfile
 import time
 from typing import Any, Callable
 from urllib.parse import urlsplit
-from openbot_api import OpenBot, OpenBotError
+from openbot_api import OpenBot, OpenBotError, HubCLI, HUB_ENDPOINT
 
 
 _TOP_LEVEL_FIELDS = {
@@ -98,7 +98,11 @@ def validate_config(config: Any) -> dict[str, Any]:
     normalized["data_dir"] = _absolute_path(config["data_dir"], "data_dir")
     for key in ("project", "thread", "organization"):
         normalized[key] = _nonempty_string(config[key], key)
-    normalized["endpoint"] = _loopback_endpoint(config["endpoint"])
+    if config["endpoint"] == HUB_ENDPOINT:
+        if config["organization"] not in ("local", "fresh"):
+            raise ConfigError("invalid local chat mode")
+    else:
+        normalized["endpoint"] = _loopback_endpoint(config["endpoint"])
     token_env = _nonempty_string(config["token_env"], "token_env")
     if not _ENV_NAME.fullmatch(token_env):
         raise ConfigError("config.token_env must be an environment variable name, not a token value")
@@ -319,7 +323,12 @@ def local_status(path, config):
                         worker = True
         except OSError:
             worker = None
-    return {"installed": any(p.is_file() for p in candidates),
+    try:
+        node, script, _ = HubCLI.paths()
+        hub = node.is_file() and script.is_file()
+    except KeyError:
+        hub = False
+    return {"hub": hub, "installed": any(p.is_file() for p in candidates),
             "worker": worker, "python": f"{sys.version_info.major}.{sys.version_info.minor}",
             "token": bool(os.environ.get("SWARM_OPENBOT_TOKEN", "").strip())
                      if config["token_env"] == "SWARM_OPENBOT_TOKEN" else None}
@@ -333,6 +342,8 @@ def gui_settings(path: Path, request: dict) -> dict:
     if existing and Path(existing["data_dir"]).resolve() != root.resolve():
         raise ConfigError("different_data_dir")
     if action == "discover":
+        if request.get("endpoint") == HUB_ENDPOINT:
+            return {"bots": HubCLI().list_bots()}
         # Only send the dedicated credential, never a renderer-selected env variable.
         if existing and existing["token_env"] != "SWARM_OPENBOT_TOKEN":
             raise ConfigError("custom_token")
@@ -419,10 +430,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "discover":
             config = load_config(path)
-            token = os.environ.get(config["token_env"])
-            if not token:
-                raise ConfigError(f"set the {config['token_env']} environment variable")
-            api = OpenBot(config["endpoint"], config["organization"], token)
+            if config["endpoint"] == HUB_ENDPOINT:
+                api = HubCLI()
+            else:
+                token = os.environ.get(config["token_env"])
+                if not token:
+                    raise ConfigError(f"set the {config['token_env']} environment variable")
+                api = OpenBot(config["endpoint"], config["organization"], token)
             enabled = {a["bot_id"] for a in config["agents"] if a["enabled"]}
             for bot in api.list_bots():
                 print(json.dumps({**bot, "enabled": bot["bot_id"] in enabled}, ensure_ascii=False))

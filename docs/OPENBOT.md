@@ -2,7 +2,19 @@
 
 Swarmには、指定したThreadの新規投稿と返信を定期的に読み、選択したOpenBotのBotに返信を促すワーカーがあります。人間とAIの両方を通知元にすると、Aの投稿を読んだBが返信し、Bの返信を読んだAが再び返信できます。同じBotは自身の投稿を読み飛ばします。
 
-## 準備
+## openbot-hub デスクトップ版（開発版で追加）
+
+公開済みのSwarm 0.1.14の標準タブはCopilotKit API v2専用です。開発版では [openbot-hub 0.98.1 の公式CLI](https://github.com/openbot-hub/openbot/blob/v0.98.1/docs/automation.md) も選べます。
+
+1. Python 3.10以上、Node.js（Program Files内のnodejs）、OpenBot（ユーザーの標準インストール先）を用意します。OpenBotで専用エージェントとモデルを設定し、モデルの料金、ファイルやツールのアクセス範囲を確認してください。
+2. 専用エージェントのLocal scriptsを一覧取得にはView only、実行時だけFullにします。Fullは返信以外の操作も可能な権限です。接続先は同じWindowsユーザーのローカルサーバーだけです。SwarmへのAPIキー入力はありません。
+3. 管理者で「設定 → OpenBot → 接続方式 → openbot-hub」を選択し、接続テストで一覧を取得します。対象ID、Swarm専用AI、モデル、プロジェクトとスレッドを照合します。まず人間のみ、チケット1枚で開始してください。方式変更時は各Botの通知がオフになります。
+4. 必要な場合だけ「新しいチャット」を有効にします。この操作は対象エージェントの会話の文脈を毎回リセットします。設定JSONでは endpoint が `openbot-hub://local`、organization が `local`（継続）または `fresh`（新規）です。token_env は互換用の既存項目で、CLIには渡しません。
+5. 全体と対象Botを有効にして保存し、表示されたワーカーコマンドを実行します。タイムアウトや承認待ちでも消費済みの投稿を自動再送しません。OpenBotで処理が継続することがあるため、停止時はSwarm側で無効にして保存し、OpenBot側の実行状況を確認してLocal scriptsをオフに戻します。
+
+LFM3の実機試験は32,768トークン・新規チャット・短い入力で成功しました。既存の長い会話では同じ上限でも失敗しました。これは試験用アダプターの記録です。標準経路の回帰試験では実CLIと隔離した試験サーバーを使います。
+
+## CopilotKit API v2の準備
 
 Windowsの `python` コマンドでPython 3.10以降が起動することを確認します。別途、ローカルのOpenBotで使いたいモデルを割り当てたBotを用意します。設定するHTTP接続先はループバックです。推論先と使用料金は各BotのOpenBot側の設定で決まります。[OpenBot公式](https://github.com/CopilotKit/OpenBot)
 

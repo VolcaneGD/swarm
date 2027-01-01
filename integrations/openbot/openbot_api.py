@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import re
+import subprocess
+from pathlib import Path
 import ipaddress
 import json
 import time
@@ -247,3 +251,69 @@ class OpenBot:
             if attempt + 1 < self._poll_attempts and self._poll_interval and remaining > 0:
                 self._sleep(min(self._poll_interval, remaining))
         raise OpenBotError("OpenBot reply timed out")
+
+
+HUB_ENDPOINT = "openbot-hub://local"
+
+
+class HubCLI:
+    """Use only this Windows user's primary OpenBot automation server."""
+
+    def __init__(self, fresh=False):
+        self.fresh = fresh
+
+    @staticmethod
+    def paths():
+        return (Path(os.environ["ProgramFiles"]) / "nodejs/node.exe",
+                Path(os.environ["LOCALAPPDATA"]) / "Programs/OpenBot/resources/cli/openbot-cli.mjs",
+                Path(os.environ["APPDATA"]) / "OpenBot/automation")
+
+    def _call(self, *args, prompt=None):
+        try:
+            node, script, folder = self.paths()
+            url = urlsplit((folder / "url").read_text("utf8").strip())
+            if (url.scheme != "http" or url.hostname not in ("127.0.0.1", "::1")
+                    or not url.port or url.username is not None or url.query or url.fragment):
+                raise ValueError()
+            # The official CLI handles the token and refreshed discovery files.
+            env = {k: os.environ[k] for k in ("SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
+                   if k in os.environ}
+            env["OPENBOT_AUTOMATION_DIR"] = str(folder)
+            proc = subprocess.run([str(node), str(script), *args, "--json"], env=env,
+                                  input=prompt, capture_output=True, encoding="utf8",
+                                  timeout=140 if prompt is not None else 12,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            result = json.loads(proc.stdout)
+            if proc.returncode or not isinstance(result, dict) or result.get("ok") is not True:
+                raise ValueError()
+            return result
+        except (OSError, KeyError, ValueError, subprocess.TimeoutExpired):
+            raise OpenBotError("OpenBot CLI unavailable or request incomplete") from None
+
+    def list_bots(self):
+        agents = self._call("list").get("agents")
+        if not isinstance(agents, list):
+            raise OpenBotError("Invalid OpenBot agent list")
+        return [{"bot_id": a["id"], "name": a["name"], "read_only": a.get("access") != "full"}
+                for a in agents if isinstance(a, dict) and isinstance(a.get("name"), str)
+                and isinstance(a.get("id"), str) and not a.get("server")
+                and re.fullmatch(r"(?:agent|bot)-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", a["id"])]
+
+    def react(self, bot_id, prompt, request_id):
+        if not any(b["bot_id"] == bot_id and not b["read_only"] for b in self.list_bots()):
+            raise OpenBotError("OpenBot Local scripts Full required for the selected agent")
+        if self.fresh:
+            self._call("agent", "new-chat", bot_id)
+        result = self._call("run", bot_id, "-", "--wait", "--timeout", "2m",
+                            "--id", request_id, prompt=prompt)
+        agent = result.get("agent")
+        if (not isinstance(agent, dict) or agent.get("id") != bot_id
+                or result.get("status") != "completed"):
+            raise OpenBotError("OpenBot CLI delivery not confirmed")
+        answer = result.get("answer")
+        if not isinstance(answer, str) or not answer.strip():
+            return None
+        answer = re.sub(r"^\s*<think>.*?</think>", "", answer, count=1, flags=re.S).strip()
+        if "<think>" in answer or "</think>" in answer:
+            return None
+        return answer or None

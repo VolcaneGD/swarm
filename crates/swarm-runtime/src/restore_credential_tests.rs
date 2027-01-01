@@ -303,7 +303,8 @@ fn run_case(root: &Path, failure: Option<&str>) {
                     Some(if reopen { 'e' } else { 'd' }.to_string().repeat(64)),
                 ),
             ),
-            "AUTHENTICATION_REQUIRED",
+            // A stale resume secret is rejected before any new grant is issued.
+            "RESUME_REJECTED",
         );
     }
     assert_eq!(

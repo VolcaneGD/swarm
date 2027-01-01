@@ -104,8 +104,14 @@ class HubTest(unittest.TestCase):
                     if "新着" not in body["text"] or not body["clientMessageId"].startswith("swarm-"):
                         return self.send_error(400)
                     data = dict(messageId="m", deliveries=[dict(id="d", recipientAgentId=BOT)])
+                elif self.path.endswith("/pending"):
+                    data = dict(prompts=[], approvals=[], browserTakeovers=[])
                 elif self.path.endswith("/deliveries/d"):
-                    data = dict(id="d", status="completed", answer="回答")
+                    # The real CLI checks pending approvals while a turn is running.
+                    if requests.count(self.path) == 1:
+                        data = dict(id="d", status="running")
+                    else:
+                        data = dict(id="d", status="completed", answer="回答")
                 else:
                     return self.send_error(404)
                 self.send_response(200)
@@ -148,6 +154,7 @@ class HubTest(unittest.TestCase):
                     w.tick(cfg, agent)
                     self.assertEqual(tuple(db.execute("SELECT spent,outcome FROM streams").fetchone()),
                                      (1, "tickets exhausted"))
+                    self.assertTrue(any(p.endswith("/pending") for p in requests))
                     self.assertEqual(sum(p.endswith("/messages") for p in requests), 1)
                     self.assertEqual(sum(p.endswith("/context/clear") for p in requests), 1)
             finally:

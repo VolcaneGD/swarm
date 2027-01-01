@@ -12,7 +12,7 @@ import time
 import uuid
 
 from openbot_api import OpenBot, OpenBotError, HubCLI, HUB_ENDPOINT
-from settings import load_config
+from settings import load_config, local_status
 from swarm_client import SwarmClient
 
 
@@ -47,6 +47,17 @@ def stream_key(cfg, agent):
                    agent["actor"], agent["model"]])
 
 
+# A transient row still consumes the ticket. If the owning process dies,
+# never infer success or issue a second call on the next start.
+INTERRUPTED = {"inferring": "reply-only stopped", "delivering": "delivery unconfirmed"}
+
+
+def display_outcome(path, cfg, outcome):
+    if outcome in INTERRUPTED and local_status(path, cfg)["worker"] is not True:
+        return INTERRUPTED[outcome]
+    return outcome
+
+
 class Worker:
     def __init__(self, db, client_factory=SwarmClient, bot_factory=OpenBot):
         self.db = db
@@ -73,10 +84,35 @@ class Worker:
                 db.execute("""UPDATE streams SET cursor=NULL, pending_no=NULL, answer=NULL,
                               request=NULL, rules_hash=NULL, outcome='disabled' WHERE id=?""", (key,))
             return
+        lite = cfg["endpoint"] == HUB_ENDPOINT and cfg["organization"] == "reply-only"
+        if row["outcome"] in INTERRUPTED:
+            # Each stream has at most one active tick. A prior incomplete
+            # operation encountered here belongs to an interrupted worker.
+            with db:
+                db.execute("UPDATE streams SET outcome=? WHERE id=?", (INTERRUPTED[row["outcome"]], key))
+            raise OpenBotError("Interrupted reply. Check status, pause for one tick before resuming.")
+        if row["outcome"] in ("reply-only stopped", "delivery unconfirmed"):
+            raise OpenBotError("Reply-only stopped. Check status, pause for one tick before resuming.")
+        if row["answer"] is not None and (
+                lite != row["request"].startswith("swarm-lite-")
+                or (lite and row["spent"] > agent["tickets"])):
+            with db:
+                db.execute("UPDATE streams SET answer=NULL, pending_no=NULL, outcome='mode changed' WHERE id=?", (key,))
+            return
         client = self.client_factory(cfg["executable"], cfg["data_dir"], cfg["project"],
                                      agent["session"], agent["actor"], cfg["thread"], model=agent["model"])
         if row["answer"] is not None:
-            self.deliver(client, key, row, agent["source"])
+            if lite:
+                # Never replay a delivery whose acknowledgement may have been lost.
+                with db:
+                    db.execute("UPDATE streams SET answer=NULL, outcome='delivering' WHERE id=?", (key,))
+            try:
+                self.deliver(client, key, row, agent["source"])
+            except Exception:
+                if lite:
+                    with db:
+                        db.execute("UPDATE streams SET outcome='delivery unconfirmed' WHERE id=?", (key,))
+                raise
             return
         exhausted = agent["tickets"] is not None and row["spent"] >= agent["tickets"]
         if row["cursor"] is None or exhausted:
@@ -98,13 +134,13 @@ class Worker:
                 continue
             rules = client.rules()
             if cfg["endpoint"] == HUB_ENDPOINT:
-                bot = HubCLI(fresh=cfg["organization"] == "fresh")
+                bot = HubCLI(fresh=lite or cfg["organization"] == "fresh")
             else:
                 token = os.environ.get(cfg["token_env"])
                 if not token:
                     raise RuntimeError("OpenBot token environment variable is unset")
                 bot = self.bot_factory(cfg["endpoint"], cfg["organization"], token)
-            request = "swarm-" + uuid.uuid4().hex
+            request = ("swarm-lite-" if lite else "swarm-") + uuid.uuid4().hex
             prompt = ("You are invited to reply in this Swarm thread. Follow its current rules. "
                       "Return the plain text to post, or an empty answer to skip.\n" +
                       json.dumps({"thread_rules": rules, "post_number": no, "post": post["body"]},
@@ -117,9 +153,19 @@ class Worker:
             # Spend before the remote call. A lost HTTP response must never buy a second run.
             with db:
                 db.execute("""UPDATE streams SET cursor=?, spent=spent+1, request=?, pending_no=?,
-                              rules_hash=?, source_kind=?, outcome='call unconfirmed' WHERE id=?""",
-                           (no, request, no, digest(rules), post["kind"], key))
-            answer = bot.react(agent["bot_id"], prompt, request)
+                              rules_hash=?, source_kind=?, outcome=? WHERE id=?""",
+                           (no, request, no, digest(rules), post["kind"],
+                            "inferring" if lite else "call unconfirmed", key))
+            if lite:
+                from reply_only_gateway import reply_only
+                try:
+                    answer = reply_only(bot, agent, prompt, request)
+                except Exception:
+                    with db:
+                        db.execute("UPDATE streams SET outcome='reply-only stopped' WHERE id=?", (key,))
+                    raise
+            else:
+                answer = bot.react(agent["bot_id"], prompt, request)
             if not answer or not answer.strip():
                 with db:
                     db.execute("UPDATE streams SET outcome='no reply', pending_no=NULL WHERE id=?", (key,))
@@ -174,6 +220,7 @@ def main():
                 row = db.execute("SELECT spent, outcome FROM streams WHERE id=?",
                                  (stream_key(cfg, agent),)).fetchone() if db else None
                 spent, outcome = row or (0, "new")
+                outcome = display_outcome(path, cfg, outcome)
                 remaining = None if agent["tickets"] is None else max(0, agent["tickets"] - spent)
                 print(json.dumps(dict(bot_id=agent["bot_id"], model=agent["model"], enabled=agent["enabled"],
                                       calls=spent, remaining=remaining, outcome=outcome), ensure_ascii=False))
@@ -184,7 +231,8 @@ def main():
     with exclusive_worker(path.with_suffix(path.suffix + ".worker.lock")), ThreadPoolExecutor(max_workers=4) as pool:
         active = {}
         while True:
-            for agent in load_config(path)["agents"]:
+            current = load_config(path)
+            for agent in current["agents"]:
                 bot_id = agent["bot_id"]
                 if bot_id not in active:
                     active[bot_id] = pool.submit(step_one, state, path, bot_id)
@@ -201,7 +249,8 @@ def main():
                     print(f'{bot_id}: {reason}; check connection, '
                           'identity, permissions and available tickets.', file=sys.stderr, flush=True)
                     failed = True
-            if options.once:
+            if options.once or (failed and current["endpoint"] == HUB_ENDPOINT
+                                and current["organization"] == "reply-only"):
                 return int(failed)
             time.sleep(options.interval)
 

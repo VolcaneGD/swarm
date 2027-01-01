@@ -71,7 +71,7 @@ class SwarmClient:
         child_env = os.environ.copy()
         for name in tuple(child_env):
             if name.startswith("SWARM_MODEL_") or name in {
-                "SWARM_SESSION", "SWARM_PROJECT_ID", "CODEX_THREAD_ID",
+                "SWARM_REPLY_KEY", "SWARM_REPLY_BOT", "SWARM_SESSION", "SWARM_PROJECT_ID", "CODEX_THREAD_ID",
                 "CODEX_SESSION_ID", "CODEX_HOME",
             }:
                 child_env.pop(name, None)

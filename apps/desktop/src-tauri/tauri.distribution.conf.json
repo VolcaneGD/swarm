@@ -12,6 +12,7 @@
       "../../../integrations/openbot/reactions.py": "integrations/openbot/reactions.py",
       "../../../integrations/openbot/swarm_client.py": "integrations/openbot/swarm_client.py",
       "../../../integrations/openbot/openbot_api.py": "integrations/openbot/openbot_api.py",
+      "../../../integrations/openbot/reply_only_gateway.py": "integrations/openbot/reply_only_gateway.py",
       "../../../docs/OPENBOT.md": "docs/OPENBOT.md",
       "../../../docs/THREAD_LOCAL_RULES.md": "docs/THREAD_LOCAL_RULES.md",
       "../../../docs/THREAD_LOCAL_RULES.en.md": "docs/THREAD_LOCAL_RULES.en.md",

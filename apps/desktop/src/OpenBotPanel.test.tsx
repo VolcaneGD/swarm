@@ -110,3 +110,29 @@ it('selects openbot-hub without an API key and saves fresh chat mode', async () 
     vi.unstubAllGlobals()
   }
 })
+
+it('opts into reply-only explicitly and saves a disabled dedicated Bot without credentials', async () => {
+  const agent = {bot_id:'A', model:'OCC-4B-Q5_K_M', actor:'a', session:'s', enabled:true, tickets:1, source:'human'}
+  const draft = {endpoint:'openbot-hub://local', organization:'fresh', project:'P', thread:'T', agents:[agent]}
+  const config = {draft, token_env:'SWARM_OPENBOT_TOKEN', revision:'r1', path:'config.json'}
+  const saved = {...draft, organization:'reply-only', agents:[{...agent, enabled:false}]}
+  vi.mocked(invoke).mockReset().mockResolvedValueOnce(config).mockResolvedValueOnce({...config,draft:saved})
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<OpenBotPanel active ja account="admin" />))
+    const lite = () => Array.from(host.querySelectorAll('label')).find(l=>l.textContent?.includes('軽量返信'))!.querySelector('input')!
+    expect(lite().checked).toBe(false)
+    await act(async () => lite().click())
+    expect(host.textContent).toContain('推奨 · OCC-4B-Q5_K_M')
+    expect(host.textContent).toContain('127.0.0.1:18086/v1')
+    await act(async () => host.querySelector<HTMLButtonElement>('button.button-primary')!.click())
+    expect(invoke).toHaveBeenLastCalledWith('gui_openbot',expect.objectContaining({args:expect.objectContaining({action:'save',draft:saved})}))
+    expect(lite().checked).toBe(true)
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})

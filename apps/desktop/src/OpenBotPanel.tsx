@@ -37,6 +37,9 @@ export default function OpenBotPanel({ account, active, ja, admin = true }: { ad
   const [subjects, setSubjects] = useState<RulesSubject[] | null>()
   const d = config?.draft
   const hub = d?.endpoint === 'openbot-hub://local'
+  const lite = hub && d?.organization === 'reply-only'
+  const invalidLite = lite && (d.agents.length !== 1 || d.agents[0].tickets === null ||
+    !['OCC-4B-Q5_K_M','LFM3-1.7B-Q4_K_M'].includes(d.agents[0].model))
   const [apiTarget, setApiTarget] = useState({endpoint: 'http://127.0.0.1:8765', organization: ''})
   const [checked, setChecked] = useState('')
   const errors: Record<string, string> = {
@@ -130,12 +133,12 @@ export default function OpenBotPanel({ account, active, ja, admin = true }: { ad
     {error === 'link' && <code>{url}</code>}
   </footer>
   if (!admin) return <div className="ob">{instructions}<p>{t('設定変更には管理者権限が必要です。','Only administrators can configure OpenBot.')}</p>{footer}</div>
-  return <form className="ob" onSubmit={e => { e.preventDefault(); if (dirty && !busy) void run('save') }}>
+  return <form className="ob" onSubmit={e => { e.preventDefault(); if (dirty && !busy && !invalidLite) void run('save') }}>
     {instructions}
     <div className="ob-bar">
       <strong>{t('登録済みエージェント', 'Registered agents')} {d?.agents.length}</strong>
       {button(dirty ? t('変更を破棄', 'Discard edits') : t('再読込', 'Reload'), () => void run('load'))}
-      <button className="button button-primary" disabled={busy || !dirty}>{t('設定を保存', 'Save settings')}</button>
+      <button className="button button-primary" disabled={busy || !dirty || invalidLite}>{t('設定を保存', 'Save settings')}</button>
     </div>
     {busy && <span role="status">{t('処理中…', 'Working…')}</span>}
     {error && <span role="alert" className="form-error">{errors[error] ?? errors.runtime}</span>}
@@ -160,7 +163,17 @@ export default function OpenBotPanel({ account, active, ja, admin = true }: { ad
           </select>
         </label>
         <small>{t('方式の変更時は全Botの通知をオフにします。IDとチケット残数を確認してから再度有効にしてください。','Switching methods disables all Bots. Check IDs and ticket counts before enabling again.')}</small>
-        {hub && <label><input type="checkbox" checked={d.organization==='fresh'} onChange={e=>change({organization:e.target.checked?'fresh':'local'})}/>
+        {hub && <label><input type="checkbox" checked={lite} onChange={e=>change({
+          organization:e.target.checked?'reply-only':'fresh', agents:d.agents.map(a=>({...a,enabled:false}))
+        })}/>{t('軽量返信（ローカル専用・ツールなし）','Reply only (local, no tools)')}</label>}
+        {lite && <div role="note">
+          <p>{t('毎回新しいチャットを開始します。切替時は通知がオフになります。専用Botを1件、有限のチケット数で登録してください。','Starts a fresh chat per post. Switching disables notifications. Configure one dedicated Bot with a finite limit.')}</p>
+          <p>{t('専用プロバイダー','Dedicated provider')} · <code>http://127.0.0.1:18086/v1</code><br/>
+            <strong>{t('推奨','Recommended')} · OCC-4B-Q5_K_M</strong> · 18088<br/>LFM3-1.7B-Q4_K_M · 18083</p>
+          <p>{t('ワーカーの環境変数 SWARM_REPLY_BOT に専用Bot ID、SWARM_REPLY_KEY に専用プロバイダーと同じランダムな鍵（小文字の16進数64桁）を設定します。Bot一覧の取得だけではモデル接続を確認できません。','Set SWARM_REPLY_BOT to the dedicated Bot ID and SWARM_REPLY_KEY to the same random 64 lowercase hex key as the provider. Listing Bots does not verify the model.')}</p>
+          {invalidLite && <p role="alert">{t('モデル名、登録数、チケット上限を確認してください。','Check model name, Bot count and finite ticket limit.')}</p>}
+        </div>}
+        {hub && !lite && <label><input type="checkbox" checked={d.organization==='fresh'} onChange={e=>change({organization:e.target.checked?'fresh':'local'})}/>
           {t('投稿ごとに専用エージェントの新しいチャットを開始（会話の文脈を引き継ぎません）','Start a new chat on the dedicated agent for each post (no previous chat context)')}</label>}
         <dl className="ob-health">
           <div><dt>OpenBot</dt><dd>{status?.installed ? t('導入済み','Installed') : t('標準の場所で未検出','Not found in standard locations')}</dd></div>
@@ -217,7 +230,7 @@ export default function OpenBotPanel({ account, active, ja, admin = true }: { ad
                   <input type="number" min="0" max={Number.MAX_SAFE_INTEGER} required disabled={a.tickets === null}
                     value={a.tickets === null || Number.isNaN(a.tickets) ? '' : a.tickets} onChange={e => edit({ tickets: e.target.valueAsNumber })}/>
                 </label>
-                <label><input type="checkbox" checked={a.tickets === null} onChange={e => {
+                <label><input type="checkbox" disabled={lite && a.tickets !== null} checked={a.tickets === null} onChange={e => {
                   if (a.tickets !== null && Number.isSafeInteger(a.tickets)) setLimits({ ...limits, [index]: a.tickets })
                   edit({ tickets: e.target.checked ? null : limits[index] ?? 1 })
                 }}/>{t('無制限', 'Unlimited')}</label>

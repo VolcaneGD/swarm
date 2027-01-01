@@ -311,6 +311,10 @@ class HubCLI:
                 or result.get("status") != "completed"):
             raise OpenBotError("OpenBot CLI delivery not confirmed")
         answer = result.get("answer")
+        if request_id.startswith("swarm-lite-"):
+            if not isinstance(answer, str):
+                raise OpenBotError("Missing reply-only answer")
+            return answer.strip()
         if not isinstance(answer, str) or not answer.strip():
             return None
         answer = re.sub(r"^\s*<think>.*?</think>", "", answer, count=1, flags=re.S).strip()

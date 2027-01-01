@@ -99,7 +99,7 @@ def validate_config(config: Any) -> dict[str, Any]:
     for key in ("project", "thread", "organization"):
         normalized[key] = _nonempty_string(config[key], key)
     if config["endpoint"] == HUB_ENDPOINT:
-        if config["organization"] not in ("local", "fresh"):
+        if config["organization"] not in ("local", "fresh", "reply-only"):
             raise ConfigError("invalid local chat mode")
     else:
         normalized["endpoint"] = _loopback_endpoint(config["endpoint"])
@@ -147,6 +147,11 @@ def validate_config(config: Any) -> dict[str, Any]:
         if tickets is not None and (type(tickets) is not int or tickets < 0):
             raise ConfigError(f"{where}.tickets must be null or a non-negative integer")
         normalized_agents.append(item)
+    if config["endpoint"] == HUB_ENDPOINT and config["organization"] == "reply-only":
+        from reply_only_gateway import PROFILES
+        if (len(normalized_agents) != 1 or normalized_agents[0]["model"] not in PROFILES
+                or normalized_agents[0]["tickets"] is None):
+            raise ConfigError("Reply-only requires one dedicated local model with finite tickets")
     normalized["agents"] = normalized_agents
     return normalized
 
